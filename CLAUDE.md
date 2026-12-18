@@ -38,4 +38,4 @@ The source set includes the 18-page RedLock action-security PDF and two Markdown
 3. Add the Blue adapter, policy validation and paired recheck. Cover invalid rules and legitimate-use regressions.
 4. Verify restart from a checkpoint, repeated resume and stale approval handling. Produce a report from a clean run.
 
-No backend commands are established yet. Document the actual entry point and test commands when implemented. Read existing changes before editing. After code changes run `graphify update .` and confirm important relationships in source. Update the living context with decisions, measured results and unresolved work. Keep generated graphs local.
+Follow the watcher instructions in AGENTS.md at session start. Read graphify-out/services.json first and confirm relationships in source. Use the shared watcher for all graph updates. No backend commands are established yet. Document the actual entry point and test commands when implemented. Read existing changes before editing. Update the living context with decisions, measured results and unresolved work. Keep generated graphs local.

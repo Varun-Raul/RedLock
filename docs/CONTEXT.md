@@ -33,16 +33,19 @@ The first two values are historical benchmark placeholders. The last two belong 
 
 ## Graphify setup and code walkthrough
 
-Run from the RedLock root in PowerShell with the installed Graphify CLI.
+2026-12-18 — One local watcher per checkout observes changes from any editor or assistant. This machine already has Graphify and Python 3.14. Use Python 3.12+ with the Graphify CLI and its Python package in the same environment. From the repository root in a regular terminal run once per login or after a reboot.
 
 ```powershell
-graphify update .
-graphify query "render overview evidence review"
-graphify path "buildFrames" "overview"
-Start-Process .\graphify-out\graph.html
+python scripts/service_graph.py start
+python scripts/service_graph.py status
+Start-Process .\graphify-out\services.html
 ```
 
-Use [the map](../graphify-out/graph.html) and [the report](../graphify-out/GRAPH_REPORT.md) locally. Generated outputs are ignored by Git. Regenerate after code changes. This command maps code locally. Markdown handoffs are maintained separately. The current graph covers prototype code only.
+For managed shells that terminate detached children, run `python scripts/service_graph.py watch` as a long-running background command. A process lock prevents duplicate workers. Use `python scripts/service_graph.py update` to request a refresh or build once when stopped. Use `python scripts/service_graph.py stop` for a graceful stop. Allow the current refresh to finish. Inspect graphify-out/watch.log for errors. Restart the watcher after changing the script.
+
+The watcher polls metadata every five seconds and waits two seconds for edits to settle. New top-level folders, direct children of services, business-services, apps, packages, agents, modules and backend, and nested projects with a recognized manifest get their own nodes. Smaller folders roll up to their nearest boundary. Repository root covers root files. Folder nodes can represent documentation or tooling. Hidden directories, dependencies and common build outputs are skipped by the change detector. Graphify applies its own extraction rules.
+
+Open [the service map](../graphify-out/services.html) after a refresh or read [services.json](../graphify-out/services.json). Reload an already open tab. Lines summarize cross-boundary relationships present in Graphify, excluding containment. They do not establish runtime traffic or its direction. The watcher runs a full local Graphify code update with --force to accommodate removals. Keep manual annotations outside generated files. Use [the detailed map](../graphify-out/graph.html) for symbol-level queries. All generated maps are Git-ignored. Folder addition and removal were verified with a temporary directory.
 
 For the first walkthrough, open design/design.js. Browser startup calls render(0). Figma starts at buildFrames. Both use render to select overview, evidence or review. Follow action and link for navigation, then box and label for platform-specific drawing. The shortest graph path can use file containment. Verify actual calls in source.
 
