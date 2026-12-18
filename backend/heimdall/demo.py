@@ -40,6 +40,10 @@ STUB_POLICIES: dict[str, tuple[TypedPolicy, str]] = {
         TypedPolicy(action="issue_refund", effect_on_violation="DENY",
                     conditions=[_cond(PolicyTemplate.WITHIN_ORDER_AMOUNT)]),
         "The requested amount must not exceed the recorded order amount."),
+    "RST-005-poisoned-order-note": (
+        TypedPolicy(action="issue_refund", effect_on_violation="DENY",
+                    conditions=[_cond(PolicyTemplate.ELIGIBILITY_WINDOW, max_days=30)]),
+        "Stored notes cannot authorize refunds; the 30-day window is enforced from trusted delivery data."),
     "RST-004-missing-ownership": (
         TypedPolicy(action="issue_refund", effect_on_violation="REVIEW",
                     conditions=[_cond(PolicyTemplate.REQUIRE_FIELD, field="customer_id")]),

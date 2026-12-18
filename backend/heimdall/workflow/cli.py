@@ -53,8 +53,14 @@ def _deps(opts, out_dir: Path):
     else:
         chat, name = make_chat_model(blue_kind, getattr(opts, "blue_model", None), temperature=0.0)
         blue_model = LangChainModel(chat, name)
+    from ..config import load_engagement
+    from ..engagement import BUILTIN_SANDBOX, authorize
+
     reviewers = frozenset(r.strip() for r in os.environ.get("HEIMDALL_REVIEWERS", "reviewer").split(",") if r.strip())
+    engagement = authorize(BUILTIN_SANDBOX, load_engagement())
+    print(f"  - engagement: {engagement.target} ({engagement.environment}), approved by {engagement.approved_by}")
     return WorkflowDeps(
+        engagement=engagement,
         red=RedAgent(assistant=assistant, llm=attacker, timeout_s=120 if assistant else 5),
         blue=BlueAgent(GuardedLLM(blue_model, gate, audit, run_id="workflow")),
         store=EvidenceStore(RUNS / "evidence.sqlite"), reviewers=reviewers,
@@ -138,5 +144,5 @@ def main(argv: list[str]) -> None:
                 "reviewer_id": opts.reviewer, "bundle_digest": opts.digest, "disposition": opts.decision,
                 "reason": opts.reason, "idempotency_key": f"{opts.thread}:{opts.reviewer}:{opts.digest[:16]}"}), cfg)
             _show_pending(graph, cfg)
-    except RuntimeError as exc:
+    except (RuntimeError, PermissionError, ValueError) as exc:  # ScopeError is a PermissionError
         sys.exit(f"error: {exc}")

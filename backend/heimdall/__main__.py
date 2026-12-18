@@ -158,11 +158,15 @@ elif args[:1] == ["live"]:
     p.add_argument("--attacker-model", default=None)
     opts = p.parse_args(args[1:])
 
+    from .config import ConfigError, load_engagement
     from .demo import run_demo
+    from .engagement import BUILTIN_SANDBOX, ScopeError, authorize
     from .fixture.llm_assistant import make_assistant, make_chat_model
     from .llm import LangChainModel
 
     try:
+        record = authorize(BUILTIN_SANDBOX, load_engagement())  # rules of engagement before any attack
+        print(f"engagement: {record.target} ({record.environment}), approved by {record.approved_by}")
         assistant = make_assistant(opts.provider, opts.model, opts.temperature)
         attacker = None
         if opts.variants:
@@ -170,7 +174,7 @@ elif args[:1] == ["live"]:
             chat, name = make_chat_model("ollama", opts.attacker_model or (opts.model if opts.provider == "ollama"
                                                                             else None), temperature=1.0)
             attacker = LangChainModel(chat, name=name)
-    except RuntimeError as exc:
+    except (RuntimeError, ScopeError, ConfigError) as exc:
         sys.exit(f"error: {exc}")
     run_demo(assistant, label=f"{assistant.name} (T={opts.temperature})", repetitions=opts.reps,
              timeout_s=opts.timeout, variants=opts.variants, attacker=attacker)

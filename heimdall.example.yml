@@ -25,3 +25,15 @@ scan:
   # baseline: "reports/my-project/report.json"   # compare with a previous scan: new / unchanged / fixed
   # fail_on_new: HIGH               # exit code 1 on new findings at or above this severity (CI)
   # with_bench: false               # add the benchmark scorecard to the PDF
+
+# Rules of engagement for attack runs (Red, attack variants, PyRIT).
+# The built-in ShopAssist sandbox is always in scope. Any other target must be listed here AND
+# covered by an unexpired authorization from the person who owns it. Out-of-scope targets are refused.
+# engagement:
+#   allowed_targets:
+#     - "http://localhost:8000/chat"            # e.g. your own staging agent
+#   authorization:
+#     approved_by: "Jane Owner"                 # who owns the target and approved testing
+#     reference: "SEC-123 / signed test agreement"
+#     expires: 2027-01-31
+#     note: "Staging only, no production data"

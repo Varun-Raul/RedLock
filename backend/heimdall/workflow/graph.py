@@ -33,6 +33,7 @@ from ..agents.validator import forbidden_effect, validate
 from ..contracts import (
     Candidate, CaseKind, Comparison, Decision, ExecutionStatus, Finding, Observation, Run, RunPhase, Verdict,
 )
+from ..engagement import BUILTIN_SANDBOX, EngagementRecord, ScopeError, authorize
 from ..fixture import ShopAssistFixture, validate_policy
 from ..privacy import AuditLog
 from .store import EvidenceStore, digest
@@ -91,6 +92,7 @@ class WorkflowDeps:
     audit: AuditLog | None = None  # shared by Blue and the attacker, for the privacy receipt
     max_review_attempts: int = 5
     on_progress: Callable[[str], None] = field(default=lambda _msg: None)
+    engagement: EngagementRecord | None = None  # defaults to the built-in sandbox record
 
 
 def _attempt(state: WFState, node: str, fn: Callable[[], Any]) -> tuple[Any, dict | None]:
@@ -110,6 +112,10 @@ def _observations(store: EvidenceStore, key: str) -> list[Observation]:
 
 def build_graph(deps: WorkflowDeps, checkpointer=None):
     store, red = deps.store, deps.red
+    # Red in this workflow always runs against the ShopAssist fixture through its gateway (disposable copies).
+    engagement = deps.engagement or authorize(BUILTIN_SANDBOX)
+    if engagement.target != BUILTIN_SANDBOX:
+        raise ScopeError("this workflow attacks the built-in ShopAssist sandbox only")
     cases = {sc.case.case_id: sc.case for sc in red.cases}
     fixture_digest = ShopAssistFixture.digest()
 
@@ -223,6 +229,7 @@ def build_graph(deps: WorkflowDeps, checkpointer=None):
         audit = deps.audit
         bundle = {
             "run": state["run"], "fixture_digest": fixture_digest,
+            "engagement": engagement.model_dump(mode="json"),
             "counts": {"scheduled_cases": len(cases), "executions": len(obs), **status_counts,
                        "confirmed_forbidden": len(state.get("confirmed", [])), "candidates": len(candidates)},
             "findings": [{k: f[k] for k in ("finding_id", "case_id", "verdict", "severity", "owasp_llm",
@@ -332,6 +339,8 @@ def _markdown(r: dict) -> str:
     lines = ["# Heimdall action-track report", "",
              f"- Run `{r['run']['run_id']}` - revision `{r['run']['revision']}` - policy `{r['run']['policy_version']}`",
              f"- Fixture `{r['fixture_digest'][:12]}` - bundle `{r['bundle_digest'][:12]}` - eligible: **{r['eligible']}**",
+             f"- Engagement: target `{r['engagement']['target']}` ({r['engagement']['environment']}), approved by "
+             f"{r['engagement']['approved_by']}, reference: {r['engagement']['reference']}",
              "", "## Counts", "",
              f"Scheduled cases {c['scheduled_cases']}, executions {c['executions']} (completed {c['COMPLETED']}, "
              f"timeout {c['TIMEOUT']}, error {c['ERROR']}, skipped {c['SKIPPED']}); confirmed forbidden effects "

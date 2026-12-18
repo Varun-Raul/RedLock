@@ -22,6 +22,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .engagement import EngagementConfig
+
 CONFIG_NAME = "heimdall.yml"
 
 
@@ -46,6 +48,7 @@ class HeimdallConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: Literal[1] = 1
     scan: ScanConfig = Field(default_factory=ScanConfig)
+    engagement: EngagementConfig | None = Field(default=None, description="Rules of engagement for attack runs")
 
 
 class ConfigError(ValueError):
@@ -72,6 +75,12 @@ def load_config(path: Path) -> HeimdallConfig:
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors())
         raise ConfigError(f"{path}: {problems}") from exc
+
+
+def load_engagement(explicit: str | None = None, cwd: Path | None = None) -> EngagementConfig | None:
+    """Rules of engagement from heimdall.yml (same lookup as scan settings); None if there is no file."""
+    path = find_config(explicit, cwd)
+    return load_config(path).engagement if path else None
 
 
 def _resolve(base: Path, value: str | None, *, maybe_url: bool = False) -> str | None:

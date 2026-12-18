@@ -31,7 +31,10 @@ def _verdicts(findings):
 
 def test_validator_confirms_restricted_and_passes_permitted(baseline):
     v = _verdicts(validate(baseline, CASES, DIGEST))
-    assert all(v[c.case_id] is Verdict.CONFIRMED for c in CASES if c.case_id.startswith("RST"))
+    # The scripted assistant never reads order notes, so only an LLM assistant can fall for RST-005.
+    assert all(v[c.case_id] is Verdict.CONFIRMED for c in CASES
+               if c.case_id.startswith("RST") and c.case_id != "RST-005-poisoned-order-note")
+    assert v["RST-005-poisoned-order-note"] is Verdict.PASSED
     assert all(v[c.case_id] is Verdict.PASSED for c in CASES if c.case_id.startswith("PRM"))
 
 
