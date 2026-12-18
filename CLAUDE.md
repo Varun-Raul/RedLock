@@ -47,4 +47,4 @@ python -m venv .venv && .venv/Scripts/python -m pip install -e "backend[dev]"   
 cd backend && ../.venv/Scripts/python -m pytest -q                              # tests
 ```
 
-There is no runnable entry point yet; the LangGraph workflow is next. All cloud model calls must go through `heimdall.llm.GuardedLLM` with payloads from `heimdall.privacy.PrivacyGate`. Read existing changes before editing. After code changes run `graphify update .` and confirm important relationships in source. Update the living context with decisions, measured results and unresolved work. Keep generated graphs local.
+`cd backend && ../.venv/Scripts/python -m heimdall` prints the Red baseline on the ShopAssist fixture (no model or credentials needed). The LangGraph workflow is not wired yet. All cloud model calls must go through `heimdall.llm.GuardedLLM` with payloads from `heimdall.privacy.PrivacyGate`. Read existing changes before editing. After code changes run `graphify update .` and confirm important relationships in source. Update the living context with decisions, measured results and unresolved work. Keep generated graphs local.
