@@ -21,6 +21,8 @@ dev = ["pytest", "httpx", "bandit"]
 redteam = ["pyrit"]
 # Dynamic API testing of the local sandbox API (schemathesis + ledger oracle)
 dynamic = ["schemathesis"]
+# VAPT technique catalog runner (uses the FastAPI TestClient, which needs httpx)
+vapt = ["httpx"]
 
 [tool.setuptools.packages.find]
 include = ["heimdall*"]

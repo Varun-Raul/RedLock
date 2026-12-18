@@ -4,6 +4,7 @@
   python -m heimdall red                Red baseline table only
   python -m heimdall scan TARGET        code vulnerability scan of a folder or git URL (see --help)
   python -m heimdall bench              benchmark scorecard on bench/seeded_repo vs bandit alone
+  python -m heimdall vapt [options]     dynamic VAPT technique catalog against the sandbox (--policies blue)
   python -m heimdall workflow ...       LangGraph run with one human review step (start | status | review)
   python -m heimdall live [options]     same flow against a real LLM-backed ShopAssist
       --provider ollama|openai  (default ollama, local)
@@ -143,6 +144,46 @@ elif args[:1] == ["bench"]:
     paths = write_scorecard(bench_name, scores, Path(opts.out))
     print(scorecard_markdown(bench_name, scores))
     print("written: " + ", ".join(str(v) for v in paths.values()))
+elif args[:1] == ["vapt"]:
+    p = argparse.ArgumentParser(prog="python -m heimdall vapt",
+                                description="Dynamic VAPT technique catalog against the sandbox (or an "
+                                            "authorized target). Runs are bounded by a kill switch.")
+    p.add_argument("--target", default="shopassist-sandbox")
+    p.add_argument("--technique", action="append", default=None, help="run only these technique ids (repeatable)")
+    p.add_argument("--policies", default="none", choices=["none", "blue"],
+                   help="none = unprotected target; blue = enforce the Blue policy set (shows fixes holding)")
+    p.add_argument("--out", default="../reports/vapt")
+    p.add_argument("--max-seconds", type=float, default=120.0)
+    opts = p.parse_args(args[1:])
+
+    from pathlib import Path
+
+    from .engagement import ScopeError
+    from .safety import KillSwitch
+    from .vapt import run_by_ids, run_catalog
+    from .vapt.report import write_reports
+
+    policies, label = (None, "no policy")
+    if opts.policies == "blue":
+        from .demo import STUB_POLICIES
+
+        policies, label = [pol for pol, _ in STUB_POLICIES.values()], "Blue policies"
+    print(f"stop a run early by creating {Path(opts.out).parent / 'STOP'} (checked each request)")
+    stop_file = Path(opts.out).parent / "STOP"
+    factory = lambda: KillSwitch(max_seconds=opts.max_seconds, stop_file=stop_file)  # noqa: E731
+    try:
+        run = (run_by_ids(opts.technique, policies=policies, target=opts.target, policy_label=label,
+                          killswitch_factory=factory) if opts.technique
+               else run_catalog(policies=policies, target=opts.target, policy_label=label,
+                                killswitch_factory=factory))
+    except (ScopeError, KeyError) as exc:
+        sys.exit(f"error: {exc}")
+    print(f"\nengagement: {run.engagement['target']} ({run.engagement['environment']}), "
+          f"approved by {run.engagement['approved_by']}")
+    for r in run.results:
+        print(f"  {r.verdict.value:12} {r.severity.value:8} {r.technique_id:30} {r.detail[:58]}")
+    paths = write_reports(run, Path(opts.out))
+    print("reports: " + ", ".join(str(v) for v in paths.values()))
 elif args[:1] == ["red"]:
     from .agents.red import print_baseline
 
