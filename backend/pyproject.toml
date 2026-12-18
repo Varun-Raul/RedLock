@@ -11,6 +11,8 @@ dependencies = [
     "uvicorn",
     "cvss",
     "jinja2",
+    "reportlab",
+    "langchain-ollama",
 ]
 
 [project.optional-dependencies]
