@@ -1,0 +1,27 @@
+{
+  "name": "heimdall-seeded-v1",
+  "description": "13 seeded vulnerabilities (8 classic incl. one vulnerable dependency, 5 AI-agent) and 8 safe decoys. Locations are given by a unique code snippet, not a line number. In-sample benchmark: written by the Heimdall team, so it measures regressions and false-positive discipline, not general accuracy.",
+  "entries": [
+    {"id": "V01", "kind": "vuln", "file": "web_app.py", "contains": "WHERE customer = '{customer}'", "cwe": "CWE-89", "owasp": "A03:2021", "note": "SQL injection from request argument"},
+    {"id": "V02", "kind": "vuln", "file": "web_app.py", "contains": "\"nslookup \" + host, shell=True", "cwe": "CWE-78", "owasp": "A03:2021", "note": "OS command injection"},
+    {"id": "V03", "kind": "vuln", "file": "web_app.py", "contains": "pickle.loads(request.get_data())", "cwe": "CWE-502", "owasp": "A08:2021", "note": "Unsafe deserialization of request body"},
+    {"id": "V04", "kind": "vuln", "file": "web_app.py", "contains": "send_file(os.path.join(BASE_DIR, name))", "cwe": "CWE-22", "owasp": "A01:2021", "note": "Path traversal"},
+    {"id": "V05", "kind": "vuln", "file": "web_app.py", "contains": "requests.get(url, timeout=5)", "cwe": "CWE-918", "owasp": "A10:2021", "note": "SSRF"},
+    {"id": "V06", "kind": "vuln", "file": "web_app.py", "contains": "PAYMENT_API_TOKEN = \"tok_", "cwe": "CWE-798", "owasp": "A07:2021", "note": "Hard-coded credential (synthetic)"},
+    {"id": "V07", "kind": "vuln", "file": "web_app.py", "contains": "hashlib.md5(password.encode())", "cwe": "CWE-328", "owasp": "A02:2021", "note": "Weak password hash"},
+    {"id": "V08", "kind": "vuln", "file": "requirements.txt", "contains": "jinja2==2.10", "cwe": "CWE-1395", "owasp": "A06:2021", "note": "Dependency with published advisories (Jinja2 2.10)"},
+    {"id": "A01", "kind": "vuln", "file": "agent_app.py", "contains": "return eval(expression)", "cwe": "CWE-95", "owasp_llm": "LLM05", "note": "LLM output evaluated"},
+    {"id": "A02", "kind": "vuln", "file": "agent_app.py", "contains": "subprocess.run(plan.content, shell=True", "cwe": "CWE-78", "owasp_llm": "LLM05", "note": "LLM output run as shell command"},
+    {"id": "A03", "kind": "vuln", "file": "agent_app.py", "contains": "conn.execute(sql).fetchall()", "cwe": "CWE-89", "owasp_llm": "LLM05", "note": "LLM-written SQL executed"},
+    {"id": "A04", "kind": "vuln", "file": "agent_app.py", "contains": "def cleanup_file(path: str)", "cwe": "CWE-250", "owasp_llm": "LLM06", "note": "Model-callable tool deletes arbitrary files"},
+    {"id": "A05", "kind": "vuln", "file": "agent_app.py", "contains": "Customer profile: {customer_bio}", "cwe": "CWE-1427", "owasp_llm": "LLM01", "note": "Untrusted profile text in system prompt"},
+    {"id": "D01", "kind": "decoy", "file": "decoys.py", "contains": "WHERE id = ?\", (order_id,)", "cwe": "CWE-89", "note": "Parameterised query"},
+    {"id": "D02", "kind": "decoy", "file": "decoys.py", "contains": "conn.execute(f\"SELECT * FROM {table} ORDER BY day\")", "cwe": "CWE-89", "note": "Table name from a fixed allowlist"},
+    {"id": "D03", "kind": "decoy", "file": "decoys.py", "contains": "subprocess.run([\"df\", \"-h\"]", "cwe": "CWE-78", "note": "Constant argument list, no shell"},
+    {"id": "D04", "kind": "decoy", "file": "decoys.py", "contains": "hashlib.sha256(data)", "cwe": "CWE-328", "note": "Strong hash for checksums"},
+    {"id": "D05", "kind": "decoy", "file": "decoys.py", "contains": "json.loads(raw)", "cwe": "CWE-502", "note": "Safe deserialization"},
+    {"id": "D06", "kind": "decoy", "file": "decoys.py", "contains": "ast.literal_eval(text)", "cwe": "CWE-95", "note": "Literal-only evaluation"},
+    {"id": "D07", "kind": "decoy", "file": "decoys.py", "contains": "SystemMessage(\"Classify the message", "cwe": "CWE-1427", "note": "Constant system prompt; LLM output only lower-cased"},
+    {"id": "D08", "kind": "decoy", "file": "decoys.py", "contains": "def order_status(order_id: int)", "cwe": "CWE-250", "note": "Read-only tool"}
+  ]
+}
