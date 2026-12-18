@@ -26,7 +26,9 @@ if args[:1] == ["workflow"]:
 elif args[:1] == ["scan"]:
     p = argparse.ArgumentParser(prog="python -m heimdall scan",
                                 description="Scan a local folder or git URL; writes report.json/.sarif/.md")
-    p.add_argument("target", help="local directory, or https:// / git@ repository URL")
+    p.add_argument("target", nargs="?", default=None,
+                   help="local directory, or https:// / git@ repository URL (default: scan.target in heimdall.yml)")
+    p.add_argument("--config", default=None, help="settings file (default: heimdall.yml here or in the parent folder)")
     p.add_argument("--out", default="reports", help="output directory (default: reports)")
     p.add_argument("--triage", default="none", choices=["none", "ollama", "openai"],
                    help="LLM triage of findings via the privacy gate (default: none = nothing leaves the machine)")
@@ -45,7 +47,21 @@ elif args[:1] == ["scan"]:
                    help="exit with code 1 if a new, unsuppressed finding at or above this severity exists (CI)")
     p.add_argument("--with-bench", action="store_true",
                    help="add the benchmark scorecard (reports/bench/scorecard.json) to the PDF if present")
+
+    from .config import ConfigError, find_config, load_config, scan_defaults
+
+    pre, _ = p.parse_known_args(args[1:])  # find --config first; command-line flags still win below
+    try:
+        cfg_path = find_config(pre.config)
+        if cfg_path is not None:
+            p.set_defaults(**scan_defaults(load_config(cfg_path), cfg_path))
+            print(f"config: {cfg_path.resolve()}")
+    except ConfigError as exc:
+        sys.exit(f"error: {exc}")
     opts = p.parse_args(args[1:])
+    if not opts.target:
+        sys.exit("error: no target. Pass a folder or URL, or set scan.target in heimdall.yml "
+                 "(copy heimdall.example.yml to heimdall.yml)")
 
     from pathlib import Path
 

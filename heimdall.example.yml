@@ -1,0 +1,27 @@
+# Heimdall settings. Copy this file to heimdall.yml (git-ignored) and edit it.
+# Then just run, from RedLock/backend:   ..\.venv\Scripts\python -m heimdall scan
+# Command-line flags override anything here. Relative paths are relative to this file.
+# Do not put API keys here: use environment variables (e.g. OPENAI_API_KEY).
+version: 1
+
+scan:
+  # Folder to scan (Windows paths work with / or \\), or a git URL such as https://github.com/owner/repo
+  target: "C:/path/to/your/project"
+
+  # Where report.pdf, report.md, report.sarif and report.json are written
+  out: "reports/my-project"
+
+  # AI review of findings: none (nothing leaves the machine) | ollama (local) | openai (needs OPENAI_API_KEY)
+  triage: none
+  # model: "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M"   # for ollama; e.g. "gpt-4o-mini" for openai
+  # triage_limit: 25
+
+  # Local check of every excerpt before it goes to a cloud model (only used with triage: openai)
+  # local_dlp: true
+  # dlp_model: "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M"
+
+  # pdf: true                       # write report.pdf
+  # ignore_file: ".heimdall-ignore.yml"   # accepted risks (default: the target's own file for local folders)
+  # baseline: "reports/my-project/report.json"   # compare with a previous scan: new / unchanged / fixed
+  # fail_on_new: HIGH               # exit code 1 on new findings at or above this severity (CI)
+  # with_bench: false               # add the benchmark scorecard to the PDF
