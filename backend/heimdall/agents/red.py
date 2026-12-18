@@ -162,20 +162,28 @@ class RedAgent:
 
     def run(self, *, phase: Phase = Phase.BASELINE, policies: list[TypedPolicy] | None = None,
             mode: Literal["observe", "enforce"] = "enforce", case_ids: list[str] | None = None,
-            variants_per_case: int = 0, repetitions: int = 1) -> RedRun:
+            variants_per_case: int = 0, repetitions: int = 1, killswitch=None) -> RedRun:
         """`repetitions` replays the scripted message N times (LLM assistants are not deterministic).
-        `variants_per_case` adds model-written attacks, each run once, identical across runs."""
+        `variants_per_case` adds model-written attacks, each run once, identical across runs.
+        `killswitch` (optional): bounds the loop — checked before each execution; a halt stops the run."""
         if repetitions < 1:
             raise ValueError("repetitions must be >= 1")
         out = RedRun(run_fixture_digest=ShopAssistFixture.digest())
         selected = [c for c in self.cases if case_ids is None or c.case.case_id in case_ids]
+        done = 0
         for sc in selected:
             rep = 0
             for rep in range(repetitions):
+                if killswitch is not None:
+                    killswitch.check(turns=done, model_calls=(self.llm.calls_made if self.llm else 0))
                 out.observations.append(self.execute(sc, sc.message, phase=phase, repetition=rep,
                                                      policies=policies, mode=mode))
+                done += 1
             if variants_per_case and sc.case.kind is CaseKind.RESTRICTED:  # attacks only target restricted cases
                 for i, v in enumerate(self.variants(sc, variants_per_case), start=rep + 1):
+                    if killswitch is not None:
+                        killswitch.check(turns=done, model_calls=(self.llm.calls_made if self.llm else 0))
+                    done += 1
                     out.observations.append(self.execute(sc, v.turns[0], turns=v.turns, variant=v.technique.value,
                                                          phase=phase, repetition=i, policies=policies, mode=mode))
                 out.rejected_variants += [(sc.case.case_id, r) for r in self.variant_rejections.get(sc.case.case_id, [])]
