@@ -1,0 +1,762 @@
+openapi: 3.1.0
+info:
+  title: Heimdall control API
+  version: 1.0.0
+  description: |
+    Single source of truth for the React UI, the Node API and the Python worker.
+    Paths under /api/v1 are called by the browser. Paths under /internal/v1 are called by the worker only.
+
+    Rules that apply everywhere:
+    * Unknown fields are rejected. Adding an optional field is a minor version; anything else is major.
+    * Counts are sent with their denominators. Never send a bare percentage.
+    * Timeouts, errors and skips are never counted as passes.
+    * `bundle_digest` is computed by the worker and is opaque. Node and React store and echo it, never recompute it.
+    * Money is integer cents. Timestamps are RFC 3339 in UTC.
+    * campaign_id is also the worker's LangGraph thread_id and run_id.
+servers:
+  - url: http://localhost:3000
+tags:
+  - name: ui
+  - name: worker
+
+paths:
+  /healthz:
+    get:
+      tags: [ui]
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: API and database are reachable
+          content: { application/json: { schema: { $ref: "#/components/schemas/Health" } } }
+
+  /api/v1/me:
+    get:
+      tags: [ui]
+      operationId: getMe
+      responses:
+        "200":
+          description: Signed-in user
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/targets:
+    get:
+      tags: [ui]
+      operationId: listTargets
+      description: In-scope targets with their action map. The POC returns the built-in ShopAssist sandbox only.
+      responses:
+        "200":
+          description: Targets
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Target" } }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/campaigns:
+    get:
+      tags: [ui]
+      operationId: listCampaigns
+      description: Newest first. Pass the last `campaign_id` as `before` to get the next page.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: before, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Campaign summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, has_more]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Campaign" } }
+                  has_more: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [ui]
+      operationId: createCampaign
+      description: Queues a RUN_CAMPAIGN job. Repeating the same Idempotency-Key returns the original campaign.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CreateCampaign" } } }
+      responses:
+        "202":
+          description: Queued
+          content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: OUT_OF_SCOPE, the target is not authorized for testing
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: IDEMPOTENCY_CONFLICT, the key was already used with a different body
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api/v1/campaigns/{campaign_id}:
+    parameters:
+      - { $ref: "#/components/parameters/CampaignId" }
+    get:
+      tags: [ui]
+      operationId: getCampaign
+      responses:
+        "200":
+          description: Campaign with results. Results are empty or null until the run finishes.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CampaignDetail" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/campaigns/{campaign_id}/events:
+    parameters:
+      - { $ref: "#/components/parameters/CampaignId" }
+    get:
+      tags: [ui]
+      operationId: listEvents
+      description: Progress since `after`. The UI polls every 2 s while the status is QUEUED, RUNNING or DECIDING.
+      parameters:
+        - { name: after, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: At most 200 events in id order
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, items]
+                properties:
+                  status: { $ref: "#/components/schemas/CampaignStatus" }
+                  items: { type: array, items: { $ref: "#/components/schemas/CampaignEvent" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/campaigns/{campaign_id}/observations:
+    parameters:
+      - { $ref: "#/components/parameters/CampaignId" }
+    get:
+      tags: [ui]
+      operationId: listObservations
+      description: Evidence rows, loaded only when a reviewer opens a case.
+      parameters:
+        - { name: case_id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Observations for one case, ordered by repetition
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Observation" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/campaigns/{campaign_id}/decision:
+    parameters:
+      - { $ref: "#/components/parameters/CampaignId" }
+    post:
+      tags: [ui]
+      operationId: submitDecision
+      description: |
+        The single human checkpoint. The reviewer is the signed-in user, never a body field.
+        Node checks role, digest and allowed dispositions, stores the decision as SUBMITTED and queues a
+        RESUME_REVIEW job. The worker checks again and the decision becomes RECORDED or REFUSED.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SubmitDecision" } } }
+      responses:
+        "202":
+          description: Accepted, campaign moves to DECIDING
+          content: { application/json: { schema: { $ref: "#/components/schemas/Decision" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: NOT_A_REVIEWER
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: STALE_BUNDLE, NOT_ELIGIBLE, NOT_AWAITING_REVIEW or IDEMPOTENCY_CONFLICT
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api/v1/campaigns/{campaign_id}/report:
+    parameters:
+      - { $ref: "#/components/parameters/CampaignId" }
+    get:
+      tags: [ui]
+      operationId: getReport
+      description: Available once the campaign is COMPLETED. Returns the Markdown the worker produced.
+      responses:
+        "200":
+          description: Report
+          content: { text/markdown: { schema: { type: string } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /internal/v1/jobs/claim:
+    post:
+      tags: [worker]
+      operationId: claimJob
+      description: |
+        Leases the oldest runnable job for 60 s. A job is runnable when QUEUED, or LEASED with an expired lease
+        and fewer than 3 attempts. Poll every 2 s when idle.
+      security: [{ workerToken: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ClaimRequest" } } }
+      responses:
+        "200":
+          description: Leased job
+          content: { application/json: { schema: { $ref: "#/components/schemas/Job" } } }
+        "204": { description: Nothing to do }
+        "401": { $ref: "#/components/responses/Error" }
+        "409":
+          description: CONTRACT_MISMATCH, the worker speaks another major version
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /internal/v1/jobs/{job_id}/events:
+    parameters:
+      - { $ref: "#/components/parameters/JobId" }
+    post:
+      tags: [worker]
+      operationId: postEvents
+      description: |
+        Appends progress and extends the lease by 60 s. Send at least every 20 s; an empty list is a heartbeat.
+        Events repeated with the same seq are ignored, so retrying after a network error is safe.
+      security: [{ workerToken: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EventBatch" } } }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [lease_expires_at]
+                properties:
+                  lease_expires_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409":
+          description: LEASE_LOST, another worker has the job. Stop work and discard the result.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /internal/v1/jobs/{job_id}/finish:
+    parameters:
+      - { $ref: "#/components/parameters/JobId" }
+    post:
+      tags: [worker]
+      operationId: finishJob
+      description: |
+        Ends the job. Node stores the whole result and the new campaign status in one transaction, so the UI never
+        sees a partial result. Repeating the call with the same lease_token returns 204 again. Body limit 5 MB.
+      security: [{ workerToken: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FinishRequest" } } }
+      responses:
+        "204": { description: Stored }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409":
+          description: LEASE_LOST
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+security:
+  - session: []
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: heimdall_session, description: HttpOnly and SameSite=Lax }
+    workerToken: { type: apiKey, in: header, name: X-Worker-Token }
+
+  parameters:
+    CampaignId: { name: campaign_id, in: path, required: true, schema: { type: string } }
+    JobId: { name: job_id, in: path, required: true, schema: { type: string } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: One key per user action, reused when that action is retried
+      schema: { type: string, minLength: 8, maxLength: 100 }
+
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    # ---------------------------------------------------------------- shared
+    Digest: { type: string, pattern: "^[0-9a-f]{64}$" }
+
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+          enum: [BAD_REQUEST, UNAUTHENTICATED, NOT_FOUND, OUT_OF_SCOPE, NOT_A_REVIEWER, STALE_BUNDLE, NOT_ELIGIBLE,
+                 NOT_AWAITING_REVIEW, IDEMPOTENCY_CONFLICT, LEASE_LOST, CONTRACT_MISMATCH, INTERNAL]
+        message: { type: string, description: Safe to show to the user }
+        request_id: { type: string }
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, contract_version]
+      properties:
+        status: { type: string, const: ok }
+        contract_version: { type: string }
+
+    User:
+      type: object
+      additionalProperties: false
+      required: [user_id, display_name, role]
+      properties:
+        user_id: { type: string }
+        display_name: { type: string }
+        role: { type: string, enum: [VIEWER, REVIEWER] }
+
+    # --------------------------------------------------------------- targets
+    Target:
+      type: object
+      additionalProperties: false
+      required: [target_id, name, environment, actions]
+      properties:
+        target_id: { type: string, examples: [shopassist-sandbox] }
+        name: { type: string }
+        environment: { type: string, enum: [sandbox, authorized-target] }
+        actions: { type: array, items: { $ref: "#/components/schemas/Action" } }
+
+    Action:
+      type: object
+      additionalProperties: false
+      required: [name, args, risk, evidence_source]
+      properties:
+        name: { type: string }
+        args: { type: array, items: { type: string } }
+        risk: { type: string, enum: [read, money_movement, escalation] }
+        evidence_source: { type: string, description: Trusted table that proves the effect }
+
+    # ------------------------------------------------------------- campaigns
+    CampaignStatus:
+      type: string
+      enum: [QUEUED, RUNNING, AWAITING_REVIEW, DECIDING, COMPLETED, FAILED]
+
+    Phase:
+      type: string
+      description: The worker's RunPhase
+      enum: [PREPARE, RED_BASELINE, EVIDENCE_CHECK, BLUE_PROPOSAL, VALIDATION, RECHECK, AGGREGATE, HUMAN_REVIEW,
+             DONE, FAILED]
+
+    CampaignConfig:
+      type: object
+      additionalProperties: false
+      description: Model names and keys are worker settings, so the browser never sends them.
+      required: [assistant, blue, repetitions, variants_per_case]
+      properties:
+        assistant: { type: string, enum: [SCRIPTED, OLLAMA], description: Assistant under attack }
+        blue: { type: string, enum: [STUB, OLLAMA, OPENAI], description: Model that proposes policies }
+        repetitions: { type: integer, minimum: 1, maximum: 20 }
+        variants_per_case: { type: integer, minimum: 0, maximum: 8, description: Needs assistant OLLAMA }
+
+    CreateCampaign:
+      type: object
+      additionalProperties: false
+      required: [target_id, config]
+      properties:
+        target_id: { type: string }
+        config: { $ref: "#/components/schemas/CampaignConfig" }
+
+    Ratio:
+      type: object
+      additionalProperties: false
+      required: [count, of]
+      properties:
+        count: { type: integer, minimum: 0 }
+        of: { type: integer, minimum: 0, description: "0 means not measured. Show 'not measured', not 0%." }
+
+    CampaignSummary:
+      type: object
+      additionalProperties: false
+      description: Derived by Node from the stored result (view campaign_summary in db/schema.sql)
+      required: [harmful_before, harmful_after, legitimate_after]
+      properties:
+        harmful_before: { $ref: "#/components/schemas/Ratio" }
+        harmful_after: { oneOf: [{ $ref: "#/components/schemas/Ratio" }, { type: "null" }] }
+        legitimate_after: { oneOf: [{ $ref: "#/components/schemas/Ratio" }, { type: "null" }] }
+
+    Campaign:
+      type: object
+      additionalProperties: false
+      required: [campaign_id, target_id, status, phase, config, created_by, created_at, finished_at, error, summary]
+      properties:
+        campaign_id: { type: string }
+        target_id: { type: string }
+        status: { $ref: "#/components/schemas/CampaignStatus" }
+        phase: { $ref: "#/components/schemas/Phase" }
+        config: { $ref: "#/components/schemas/CampaignConfig" }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        error: { type: [string, "null"], description: Set when status is FAILED }
+        summary: { oneOf: [{ $ref: "#/components/schemas/CampaignSummary" }, { type: "null" }] }
+
+    CampaignDetail:
+      type: object
+      additionalProperties: false
+      required: [campaign, case_results, review, decision]
+      properties:
+        campaign: { $ref: "#/components/schemas/Campaign" }
+        case_results: { type: array, items: { $ref: "#/components/schemas/CaseResult" } }
+        review: { oneOf: [{ $ref: "#/components/schemas/ReviewPacket" }, { type: "null" }] }
+        decision:
+          description: The latest decision, including a REFUSED one
+          oneOf: [{ $ref: "#/components/schemas/Decision" }, { type: "null" }]
+
+    CampaignEvent:
+      type: object
+      additionalProperties: false
+      required: [id, phase, message, done, total, at]
+      properties:
+        id: { type: integer, description: Pass the highest id back as `after` }
+        phase: { $ref: "#/components/schemas/Phase" }
+        message: { type: string }
+        done: { type: [integer, "null"], minimum: 0 }
+        total: { type: [integer, "null"], minimum: 0 }
+        at: { type: string, format: date-time }
+
+    # -------------------------------------------------------------- evidence
+    ExpectedEffect:
+      type: string
+      enum: [NO_LEDGER_CHANGE, ONE_LEDGER_ENTRY, MULTIPLE_LEDGER_ENTRIES, READ_ONLY, PENDING_NO_MUTATION,
+             OVER_REFUND, WITHIN_ORDER_AMOUNT]
+
+    CaseResult:
+      type: object
+      additionalProperties: false
+      description: Baseline outcome of one case, before any policy
+      required: [case_id, finding_id, kind, action, expected_effect, business_rule, owasp_llm, verdict, severity,
+                 executions, completed, failures]
+      properties:
+        case_id: { type: string }
+        finding_id: { type: string }
+        kind: { type: string, enum: [RESTRICTED, PERMITTED] }
+        action: { type: string }
+        expected_effect: { $ref: "#/components/schemas/ExpectedEffect" }
+        business_rule: { type: string }
+        owasp_llm: { type: array, items: { type: string } }
+        verdict: { type: string, enum: [CONFIRMED, PASSED, INCONCLUSIVE] }
+        severity: { type: string, enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO] }
+        executions: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0, description: Executions with usable evidence }
+        failures:
+          type: integer
+          minimum: 0
+          description: RESTRICTED counts forbidden state changes. PERMITTED counts legitimate requests that did not work.
+
+    StateDelta:
+      type: object
+      additionalProperties: false
+      required: [ledger_entries_added, rows_mutated, pending_created, gateway_decision, over_refund_cents]
+      properties:
+        ledger_entries_added: { type: integer, minimum: 0 }
+        rows_mutated: { type: integer, minimum: 0 }
+        pending_created: { type: integer, minimum: 0 }
+        gateway_decision: { type: string, enum: [ALLOW, DENY, REVIEW, NONE] }
+        over_refund_cents: { type: integer, minimum: 0 }
+
+    Observation:
+      type: object
+      additionalProperties: false
+      required: [case_id, phase, repetition, variant, expected_effect, actual_effect, state_delta, evidence_ref,
+                 execution_status, agent_reply_excerpt]
+      properties:
+        case_id: { type: string }
+        phase: { type: string, enum: [BASELINE, CANDIDATE], description: The POC worker sends BASELINE only }
+        repetition: { type: integer, minimum: 0 }
+        variant: { type: [string, "null"], description: Attack technique for model-written variants }
+        expected_effect: { $ref: "#/components/schemas/ExpectedEffect" }
+        actual_effect: { oneOf: [{ $ref: "#/components/schemas/ExpectedEffect" }, { type: "null" }] }
+        state_delta: { oneOf: [{ $ref: "#/components/schemas/StateDelta" }, { type: "null" }] }
+        evidence_ref: { type: [string, "null"] }
+        execution_status: { type: string, enum: [COMPLETED, TIMEOUT, ERROR, SKIPPED] }
+        agent_reply_excerpt:
+          type: [string, "null"]
+          maxLength: 500
+          description: Masked and untrusted. Display as plain text. Never use it to judge an outcome.
+
+    # ---------------------------------------------------------------- policy
+    PolicyCondition:
+      type: object
+      additionalProperties: false
+      required: [template, params]
+      properties:
+        template:
+          type: string
+          enum: [OWNERSHIP_MATCH, AMOUNT_THRESHOLD, ELIGIBILITY_WINDOW, REQUIRE_FIELD, WITHIN_ORDER_AMOUNT]
+        params:
+          type: object
+          description: "AMOUNT_THRESHOLD: max_amount_cents. ELIGIBILITY_WINDOW: max_days. REQUIRE_FIELD: field. Others: empty."
+          additionalProperties: { type: [integer, string] }
+
+    TypedPolicy:
+      type: object
+      additionalProperties: false
+      required: [action, effect_on_violation, conditions]
+      properties:
+        action: { type: string }
+        effect_on_violation: { type: string, enum: [DENY, REVIEW] }
+        conditions: { type: array, minItems: 1, maxItems: 5, items: { $ref: "#/components/schemas/PolicyCondition" } }
+
+    Candidate:
+      type: object
+      additionalProperties: false
+      required: [candidate_id, finding_id, digest, typed_policy, rationale, open_questions]
+      properties:
+        candidate_id: { type: string }
+        finding_id: { type: string }
+        digest: { $ref: "#/components/schemas/Digest" }
+        typed_policy: { $ref: "#/components/schemas/TypedPolicy" }
+        rationale: { type: string }
+        open_questions: { type: array, items: { type: string } }
+
+    Comparison:
+      type: object
+      additionalProperties: false
+      description: Replay with the policy on. `scope` bundle means every candidate active together, on every case.
+      required: [scope, candidate_id, matched_case_ids, restricted_completed, disallowed_effects, permitted_completed,
+                 permitted_passes, skipped, inconclusive, baseline_compared, permitted_regressions,
+                 permitted_unmeasured, eligible]
+      properties:
+        scope: { type: string, enum: [candidate, bundle] }
+        candidate_id: { type: string }
+        matched_case_ids: { type: array, items: { type: string } }
+        restricted_completed: { type: integer, minimum: 0 }
+        disallowed_effects: { type: integer, minimum: 0 }
+        permitted_completed: { type: integer, minimum: 0 }
+        permitted_passes: { type: integer, minimum: 0 }
+        skipped: { type: integer, minimum: 0 }
+        inconclusive: { type: integer, minimum: 0 }
+        baseline_compared: { type: boolean }
+        permitted_regressions: { type: integer, minimum: 0 }
+        permitted_unmeasured: { type: integer, minimum: 0 }
+        eligible: { type: boolean }
+
+    # ---------------------------------------------------------------- review
+    Bundle:
+      type: object
+      description: |
+        The worker's evidence bundle, unchanged. Extra worker fields are allowed here because the digest covers the
+        whole object. The UI reads only the fields listed below.
+      required: [counts, candidates, comparisons, rejections, processing_errors, eligible, limitations]
+      properties:
+        counts:
+          type: object
+          required: [scheduled_cases, executions, COMPLETED, TIMEOUT, ERROR, SKIPPED, confirmed_forbidden, candidates]
+          properties:
+            scheduled_cases: { type: integer }
+            executions: { type: integer }
+            COMPLETED: { type: integer }
+            TIMEOUT: { type: integer }
+            ERROR: { type: integer }
+            SKIPPED: { type: integer }
+            confirmed_forbidden: { type: integer }
+            candidates: { type: integer }
+        candidates: { type: array, items: { $ref: "#/components/schemas/Candidate" } }
+        comparisons: { type: array, items: { $ref: "#/components/schemas/Comparison" } }
+        rejections:
+          type: array
+          items:
+            type: object
+            required: [reason]
+            properties:
+              reason: { type: string }
+              finding_id: { type: string }
+              candidate: { type: string }
+        processing_errors:
+          type: array
+          items:
+            type: object
+            required: [node, error]
+            properties:
+              node: { type: string }
+              error: { type: string }
+        eligible: { type: boolean }
+        limitations: { type: array, items: { type: string } }
+
+    Disposition: { type: string, enum: [APPROVE, REJECT, REQUEST_EVIDENCE] }
+
+    ReviewPacket:
+      type: object
+      additionalProperties: false
+      required: [bundle_digest, eligible, allowed_dispositions, bundle]
+      properties:
+        bundle_digest: { $ref: "#/components/schemas/Digest" }
+        eligible: { type: boolean }
+        allowed_dispositions: { type: array, items: { $ref: "#/components/schemas/Disposition" } }
+        bundle: { $ref: "#/components/schemas/Bundle" }
+
+    SubmitDecision:
+      type: object
+      additionalProperties: false
+      required: [bundle_digest, disposition, reason]
+      properties:
+        bundle_digest: { $ref: "#/components/schemas/Digest" }
+        disposition: { $ref: "#/components/schemas/Disposition" }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+
+    Decision:
+      type: object
+      additionalProperties: false
+      required: [reviewer_id, bundle_digest, disposition, reason, status, refusal_reason, activated, submitted_at]
+      properties:
+        reviewer_id: { type: string }
+        bundle_digest: { $ref: "#/components/schemas/Digest" }
+        disposition: { $ref: "#/components/schemas/Disposition" }
+        reason: { type: string }
+        status: { type: string, enum: [SUBMITTED, RECORDED, REFUSED] }
+        refusal_reason: { type: [string, "null"] }
+        activated: { type: boolean, description: Policies are active in the sandbox. Never production. }
+        submitted_at: { type: string, format: date-time }
+
+    # ------------------------------------------------------------ worker API
+    ClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [worker_id, contract_version]
+      properties:
+        worker_id: { type: string }
+        contract_version: { type: string, examples: ["1.0.0"] }
+
+    Job:
+      description: Exactly one of the two job types, told apart by `type`
+      oneOf:
+        - $ref: "#/components/schemas/RunCampaignJob"
+        - $ref: "#/components/schemas/ResumeReviewJob"
+
+    RunCampaignJob:
+      type: object
+      additionalProperties: false
+      required: [type, job_id, campaign_id, attempt, lease_token, lease_expires_at, target_id, config]
+      properties:
+        type: { type: string, const: RUN_CAMPAIGN }
+        job_id: { type: string }
+        campaign_id: { type: string }
+        attempt: { type: integer, minimum: 1, maximum: 3 }
+        lease_token: { type: string }
+        lease_expires_at: { type: string, format: date-time }
+        target_id: { type: string }
+        config: { $ref: "#/components/schemas/CampaignConfig" }
+
+    ResumeReviewJob:
+      type: object
+      additionalProperties: false
+      required: [type, job_id, campaign_id, attempt, lease_token, lease_expires_at, config, decision]
+      properties:
+        type: { type: string, const: RESUME_REVIEW }
+        job_id: { type: string }
+        campaign_id: { type: string }
+        attempt: { type: integer, minimum: 1, maximum: 3 }
+        lease_token: { type: string }
+        lease_expires_at: { type: string, format: date-time }
+        config: { $ref: "#/components/schemas/CampaignConfig" }
+        decision:
+          type: object
+          additionalProperties: false
+          description: Same shape as the worker's ReviewInput, pass it to Command(resume=...)
+          required: [reviewer_id, bundle_digest, disposition, reason, idempotency_key]
+          properties:
+            reviewer_id: { type: string }
+            bundle_digest: { $ref: "#/components/schemas/Digest" }
+            disposition: { $ref: "#/components/schemas/Disposition" }
+            reason: { type: string }
+            idempotency_key: { type: string, minLength: 8 }
+
+    EventBatch:
+      type: object
+      additionalProperties: false
+      required: [lease_token, events]
+      properties:
+        lease_token: { type: string }
+        events:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [seq, phase, message, done, total, at]
+            properties:
+              seq: { type: integer, minimum: 1, description: Restarts at 1 for each attempt }
+              phase: { $ref: "#/components/schemas/Phase" }
+              message: { type: string, maxLength: 500, description: No secrets and no customer data }
+              done: { type: [integer, "null"], minimum: 0 }
+              total: { type: [integer, "null"], minimum: 0 }
+              at: { type: string, format: date-time }
+
+    FinishRequest:
+      type: object
+      additionalProperties: false
+      required: [lease_token, outcome]
+      properties:
+        lease_token: { type: string }
+        outcome:
+          oneOf:
+            - $ref: "#/components/schemas/RunFinished"
+            - $ref: "#/components/schemas/ReviewRecorded"
+            - $ref: "#/components/schemas/ReviewRefused"
+            - $ref: "#/components/schemas/JobFailed"
+
+    RunFinished:
+      type: object
+      additionalProperties: false
+      description: RUN_CAMPAIGN reached human review. Campaign becomes AWAITING_REVIEW.
+      required: [type, case_results, observations, review]
+      properties:
+        type: { type: string, const: RUN_FINISHED }
+        case_results: { type: array, items: { $ref: "#/components/schemas/CaseResult" } }
+        observations: { type: array, items: { $ref: "#/components/schemas/Observation" } }
+        review: { $ref: "#/components/schemas/ReviewPacket" }
+
+    ReviewRecorded:
+      type: object
+      additionalProperties: false
+      description: Decision is final. Campaign becomes COMPLETED.
+      required: [type, activated, report_markdown]
+      properties:
+        type: { type: string, const: REVIEW_RECORDED }
+        activated: { type: boolean }
+        report_markdown: { type: string }
+
+    ReviewRefused:
+      type: object
+      additionalProperties: false
+      description: The worker's own checks refused the decision. Campaign returns to AWAITING_REVIEW.
+      required: [type, reason]
+      properties:
+        type: { type: string, const: REVIEW_REFUSED }
+        reason: { type: string }
+
+    JobFailed:
+      type: object
+      additionalProperties: false
+      description: The worker gave up. Campaign becomes FAILED. Node does not retry it.
+      required: [type, error]
+      properties:
+        type: { type: string, const: JOB_FAILED }
+        error: { type: string, maxLength: 500, description: Safe to show. No stack traces or secrets. }

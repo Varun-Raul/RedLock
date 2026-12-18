@@ -1,0 +1,11 @@
+{
+  "name": "heimdall-db",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test schema.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3"
+  }
+}

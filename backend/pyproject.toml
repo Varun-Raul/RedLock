@@ -5,18 +5,20 @@ requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.7",
     "langgraph",
+    "langgraph-checkpoint-sqlite",
     "langchain-core",
     "langchain-openai",
     "fastapi",
     "uvicorn",
     "cvss",
     "jinja2",
+    "pyyaml",
     "reportlab",
     "langchain-ollama",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx", "bandit"]
+dev = ["pytest", "httpx", "bandit", "jsonschema"]
 # PyRIT attack strategies behind Heimdall's ledger scorer; install in a separate venv (.venv-pyrit)
 redteam = ["pyrit"]
 # Dynamic API testing of the local sandbox API (schemathesis + ledger oracle)

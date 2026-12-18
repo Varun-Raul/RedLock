@@ -7,6 +7,7 @@ The repository is named RedLock. Heimdall is the working product name. Prioritiz
 1. [Architecture and three-source summary](docs/RED_BLUE_ARCHITECTURE.md) — sections 1–3 preserve the source designs. Sections 4–7 contain the recommended implementation and acceptance cases.
 2. [Living context](docs/CONTEXT.md) — current status, decisions and KPI definitions.
 3. [Project instructions](AGENTS.md) — context maintenance and Graphify conventions.
+4. [Backend handoff](docs/BACKEND_HANDOFF.md) — contract between the React UI (`frontend/`), the planned Node API and the Python worker. `contracts/openapi.yaml` is the source of truth. After changing it, run `npm run types` in `frontend/` and the backend tests. After changing worker output, run `contracts/make_examples.py`.
 
 The source set includes the 18-page RedLock action-security PDF and two Markdown build guides. The PDF proposes a gateway policy. The shorter guide proposes a source patch. Keep those remediation types distinct. The first proposed backend milestone is the PDF's ShopAssist fixture. The WelHire dashboard is an illustrative design.
 

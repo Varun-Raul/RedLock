@@ -10,3 +10,5 @@ reports/
 runs/
 heimdall.yml
 .venv-pyrit/
+node_modules/
+dist/
