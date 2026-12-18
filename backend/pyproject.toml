@@ -1,0 +1,24 @@
+[project]
+name = "heimdall"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "langgraph",
+    "langchain-core",
+    "langchain-openai",
+    "fastapi",
+    "uvicorn",
+    "cvss",
+    "jinja2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "bandit"]
+
+[tool.setuptools.packages.find]
+include = ["heimdall*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
