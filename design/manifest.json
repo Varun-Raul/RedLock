@@ -1,0 +1,9 @@
+{
+  "name": "Heimdall Release Review",
+  "id": "1586141246082739482",
+  "api": "1.0.0",
+  "main": "design.js",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}

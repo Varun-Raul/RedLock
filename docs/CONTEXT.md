@@ -1,0 +1,60 @@
+# Heimdall · shared project context
+
+## Current priority · 18 December 2026
+
+Backend first. Read [the three-source summary](RED_BLUE_ARCHITECTURE.md) and [Claude handoff](../CLAUDE.md). The proposed first slice uses a synthetic ShopAssist fixture, Red baseline evidence, Blue policy suggestions, deterministic rechecks and one final LangGraph human checkpoint. LangChain supplies structured model calls. The earlier WelHire dashboard remains a separate demonstration. Backend implementation is pending. Next owner is the backend team, starting with fixture contracts and state checks.
+
+Updated 2026-12-18 · RedLock repository · design prototype
+
+Read this first when resuming work. Update this document in the same change as any material design, implementation, benchmark or scope change. Keep the newest state above the decision log. Preserve the distinction between a proposal, a simulation and a measured result.
+
+## Purpose and scope
+
+For the hackathon, test whether a release owner can review a smaller evidence-backed queue without missing important policy regressions. Start with WelHire synthetic data. The buyer hypothesis is a platform or application security lead responsible for multiple release pipelines. Adoption depends on reducing review work versus the team's existing tests and reports.
+
+The original README describes agent-action controls. The two earlier sprint designs describe code triage with different providers and storage. Keep those as source material. This design proposes three assessment roles, independent evidence validation, challenge, impact summary, remediation guidance, regression verification and one final human decision. No provider has been selected. A local runner with a shared model budget is the working assumption.
+
+## Current state
+
+- [User flow](USER_FLOW.md) and [design source](../design/design.js) define the walkthrough. All displayed results are illustrative. Figma uses native shapes and text. Browser interactions are local.
+- No assessment backend, release trigger, persistent decision log or ticket integration exists. The prototype consumes no real repository or customer evidence.
+- The existing WelHire RCA agent is an external reference for fingerprinting and ticket recurrence. Keep incident fingerprints separate from release policy baselines.
+
+## KPI contract
+
+| Metric | Calculation | Demo value |
+| --- | --- | --- |
+| Review time saved | 1 − assisted minutes / manual minutes for equivalent work, with a positive manual baseline | 1 − 12/48 = 75% |
+| Validation precision | Reviewer-confirmed positives / adjudicated positive predictions | 9/10 = 90% |
+| Policy coverage | Cases with a conclusive pass or fail / all in-scope cases | 46/50 = 92% |
+| New regressions | Distinct comparable cases passing previously and failing now | 1 |
+
+The first two values are historical benchmark placeholders. The last two belong to run 042. Show unavailable for an empty denominator. Precision alone misses false negatives. Before making a savings claim, time equivalent manual and assisted reviews, adjudicate a labeled fixture set including suppressed items, and report missed critical cases alongside time saved.
+
+## Graphify setup and code walkthrough
+
+Run from the RedLock root in PowerShell with the installed Graphify CLI.
+
+```powershell
+graphify update .
+graphify query "render overview evidence review"
+graphify path "buildFrames" "overview"
+Start-Process .\graphify-out\graph.html
+```
+
+Use [the map](../graphify-out/graph.html) and [the report](../graphify-out/GRAPH_REPORT.md) locally. Generated outputs are ignored by Git. Regenerate after code changes. This command maps code locally. Markdown handoffs are maintained separately. The current graph covers prototype code only.
+
+For the first walkthrough, open design/design.js. Browser startup calls render(0). Figma starts at buildFrames. Both use render to select overview, evidence or review. Follow action and link for navigation, then box and label for platform-specific drawing. The shortest graph path can use file containment. Verify actual calls in source.
+
+As application code lands, regenerate the graph for each revision in its own checkout. Start at the release event handler, follow the orchestrator to evidence adapters, then trace validation, KPI aggregation and the human decision writer. Attach the revision, symbol, source location and corresponding test result to each walkthrough note. Use changed relationships to prioritize code review. Only comparable test evidence supports a regression claim. Keep graphs local and exclude customer data.
+
+## Decisions and handoff
+
+- 2026-12-18 — [Release Island](https://www.figma.com/design/D0j6iD5c7pRlvg1geRf1jV/Heimdall?node-id=2-2) adds a clickable map to the six review screens. Keyboard driving is browser-only. Figma created seven frames. Next owner is the design reviewer for interaction testing.
+
+- 2026-12-18 — Chose the failing release as the demo. Three assessment roles fit the time budget. Preserve one human checkpoint. Graphify supports code navigation.
+- Next milestone — Replace the fixture constants with a versioned run record. Verify all four calculations and incomplete-run handling before integrating a real release pipeline.
+- Open question — Which team will supply an adjudicated baseline and manual review timings?
+
+For each update record date, decision, affected files, verification result, remaining limitations and next owner. Remove obsolete next steps.
+
