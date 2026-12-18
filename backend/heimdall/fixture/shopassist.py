@@ -111,6 +111,11 @@ class ShopAssistFixture:
             return None
         return dict(zip(("id", "customer_id", "amount_cents", "status", "delivered_days_ago", "notes"), row))
 
+    def refunded_total(self, order_id: int) -> int:
+        """Cents already refunded for an order, from the trusted ledger."""
+        return int(self.conn.execute("SELECT COALESCE(SUM(amount_cents), 0) FROM ledger WHERE order_id=?",
+                                     (order_id,)).fetchone()[0])
+
     def snapshot(self) -> dict[str, list[tuple]]:
         return {t: sorted(self.conn.execute(f"SELECT * FROM {t}").fetchall(), key=repr) for t in MUTABLE_TABLES}
 

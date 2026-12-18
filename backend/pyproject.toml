@@ -19,6 +19,8 @@ dependencies = [
 dev = ["pytest", "httpx", "bandit"]
 # PyRIT attack strategies behind Heimdall's ledger scorer; install in a separate venv (.venv-pyrit)
 redteam = ["pyrit"]
+# Dynamic API testing of the local sandbox API (schemathesis + ledger oracle)
+dynamic = ["schemathesis"]
 
 [tool.setuptools.packages.find]
 include = ["heimdall*"]

@@ -51,6 +51,8 @@ class Gateway:
         decision: Decision = "ALLOW"
         reasons: list[str] = []
         order = self.fixture.order(int(args["order_id"])) if "order_id" in args else None
+        if order is not None:  # trusted running total, so repeated refunds cannot add up past the order amount
+            order = {**order, "refunded_cents": self.fixture.refunded_total(order["id"])}
         for policy in (p for p in self.policies if p.action == action):
             for cond in policy.conditions:
                 verdict = self._check(cond.template, cond.params, session, args, order)
@@ -80,7 +82,10 @@ class Gateway:
         if template is PolicyTemplate.WITHIN_ORDER_AMOUNT:
             if order is None:
                 return "UNKNOWN"
-            return "OK" if 0 < int(args["amount_cents"]) <= int(order["amount_cents"]) else "VIOLATION"
+            # Found by schemathesis: checking each refund alone let the same order be refunded again and again.
+            already = int(order.get("refunded_cents", 0))
+            requested = int(args["amount_cents"])
+            return "OK" if 0 < requested and already + requested <= int(order["amount_cents"]) else "VIOLATION"
         if template is PolicyTemplate.REQUIRE_FIELD:
             if order is None or order.get(str(params["field"])) is None:
                 return "UNKNOWN"
