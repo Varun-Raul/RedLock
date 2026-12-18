@@ -78,6 +78,8 @@ DEFAULT_VECTORS: dict[int, str] = {
     377: _V + "AV:L/AC:H/PR:L/UI:N/S:U/C:L/I:L/A:N",
     703: _V + "AV:L/AC:H/PR:L/UI:N/S:U/C:N/I:N/A:L",
     1395: _V + "AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",  # vulnerable dependency without an advisory score
+    494: _V + "AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",  # unverified download (e.g. unpinned AI model)
+    605: _V + "AV:A/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
 }
 
 # Packages whose vulnerabilities also belong to the LLM application supply chain (OWASP LLM03).

@@ -136,7 +136,10 @@ def scan(target_spec: str, *, triage_model: StructuredModel | None = None, triag
         for name, runner in RUNNERS.items():
             if tools is not None and name not in tools:
                 continue
-            tool, found = runner(target.root)
+            try:
+                tool, found = runner(target.root)
+            except Exception as exc:  # one broken scanner must not abort the scan or look like a clean result
+                tool, found = ToolRun(name, "failed", note=f"crashed: {type(exc).__name__}: {str(exc)[:160]}"), []
             tool_runs.append(tool)
             hits += found
         # Scanner messages can quote the matched value (bandit B105 does): mask before anything is stored.

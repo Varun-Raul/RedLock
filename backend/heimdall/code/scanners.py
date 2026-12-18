@@ -91,7 +91,7 @@ def open_target(target: str) -> Target:
 
 def _git_head(path: Path) -> str | None:
     try:
-        out = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True,
+        out = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                              timeout=20)
         return out.stdout.strip() or None if out.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):
@@ -154,7 +154,7 @@ def docker_status() -> tuple[str | None, str]:
     if binary is None:
         return None, "Docker not installed"
     try:
-        out = subprocess.run([binary, "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True,
+        out = subprocess.run([binary, "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                              timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         return None, "Docker engine not responding"
@@ -188,6 +188,8 @@ def _runner(binary: str, image: str, mount: Path, mount_at: str) -> tuple[list[s
 
 
 CONFIDENCE = {"HIGH": 8, "MEDIUM": 6, "LOW": 4}
+# Bandit rules about loading AI models: unpinned Hugging Face downloads and torch.load of model files.
+AI_SUPPLY_CHAIN_RULES = {"B615": "LLM03", "B614": "LLM03"}
 
 
 def run_bandit(root: Path) -> tuple[ToolRun, list[RawHit]]:
@@ -196,7 +198,7 @@ def run_bandit(root: Path) -> tuple[ToolRun, list[RawHit]]:
     cmd = [sys.executable, "-m", "bandit", "-r", str(root), "-f", "json", "-q", "-s", skips,
            "-x", ",".join(str(root / d) for d in sorted(SKIP_DIRS))]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         data = json.loads(out.stdout or "{}")
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         return ToolRun("bandit", "failed", "local", str(exc)[:200]), []
@@ -212,7 +214,8 @@ def parse_bandit(data: dict, root: Path) -> list[RawHit]:
         hits.append(RawHit(
             "bandit", f"{r['test_id']}-{r['test_name']}", rel(root, r["filename"]), int(r["line_number"]),
             int(max(lines)), f"CWE-{cwe}" if cwe else "CWE-710", r["issue_text"], r["issue_text"],
-            CONFIDENCE.get(r.get("issue_confidence", ""), 5), tool_severity=r.get("issue_severity")))
+            CONFIDENCE.get(r.get("issue_confidence", ""), 5), tool_severity=r.get("issue_severity"),
+            owasp_llm=AI_SUPPLY_CHAIN_RULES.get(r["test_id"])))
     return hits
 
 
@@ -225,7 +228,7 @@ def run_semgrep(root: Path) -> tuple[ToolRun, list[RawHit]]:
     cmd = base + (["semgrep"] if via == "docker" else []) + [
         "scan", "--config", "p/python", "--config", "p/owasp-top-ten", "--json", "--metrics=off", "--quiet", target]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=tool_env())
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, env=tool_env())
     except (OSError, subprocess.TimeoutExpired) as exc:
         return ToolRun("semgrep", "failed", via, str(exc)[:200]), []
     try:
@@ -273,7 +276,7 @@ def run_gitleaks(root: Path) -> tuple[ToolRun, list[RawHit]]:
         cmd = base + ["detect", "--no-git", "--source", source, "--report-format", "json", "--report-path",
                       report, "--redact", "--exit-code", "0", "--no-banner"]
         try:
-            out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=tool_env())
+            out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=tool_env())
         except (OSError, subprocess.TimeoutExpired) as exc:
             return ToolRun("gitleaks", "failed", via, str(exc)[:200]), []
         try:
@@ -299,6 +302,12 @@ def parse_gitleaks(data: list, root: Path, strip_prefix: str | None = None) -> l
     return hits
 
 
+# Whole-value references to secrets stored elsewhere: Azure Pipelines $(Var), shell/compose ${VAR} and $VAR,
+# Windows %VAR%, Jinja/Helm/GitHub Actions {{ var }} / ${{ secrets.X }}, and <placeholder>.
+_VARIABLE_REFERENCE = re.compile(
+    r"\$\([\w.\-]+\)|\$\{\{?[^{}]+\}?\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{\{[^{}]+\}\}|<[^<>\s]+>")
+
+
 def _not_a_secret(m: re.Match) -> bool:
     """Filters `NAME = "VALUE"` matches that are clearly not credentials (enum constants, labels)."""
     name = m.group(1)
@@ -306,6 +315,8 @@ def _not_a_secret(m: re.Match) -> bool:
     if value == name or len(value) < 6:
         return True
     if re.fullmatch(r"[A-Z][A-Z0-9_]*", value):  # UPPER_SNAKE constant, e.g. FALSE_AUTHORITY
+        return True
+    if _VARIABLE_REFERENCE.fullmatch(value.strip()):  # resolved at deploy time, not a literal secret
         return True
     return bool(re.fullmatch(r"[a-z]+(_[a-z]+)*", value) and value in name.lower())  # value repeats the name
 
@@ -320,11 +331,16 @@ def run_osv(root: Path) -> tuple[ToolRun, list[RawHit]]:
     target = "/src" if via == "docker" else str(root)
     cmd = base + ["scan", "source", "--format", "json", "-r", target]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=tool_env())
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=tool_env())
     except (OSError, subprocess.TimeoutExpired) as exc:
         return ToolRun("osv-scanner", "failed", via, str(exc)[:200]), []
     if out.returncode == 128 or (out.returncode == 0 and not out.stdout.strip()):
-        return ToolRun("osv-scanner", "ran", via, "no dependency manifests or lockfiles found"), []
+        unlocked = count_unlocked_pyproject_dependencies(root)
+        note = "no dependency manifests or lockfiles found"
+        if unlocked:
+            note = (f"pyproject.toml declares {unlocked} dependencies as version ranges with no lockfile: they could "
+                    f"NOT be checked (add a lockfile or pinned requirements)")
+        return ToolRun("osv-scanner", "ran", via, note), []
     try:
         data = json.loads(out.stdout)
     except json.JSONDecodeError:
@@ -340,6 +356,27 @@ def run_osv(root: Path) -> tuple[ToolRun, list[RawHit]]:
     if unversioned:
         notes.append(f"{unversioned} requirement(s) have no version and could NOT be checked; pin or lock them")
     return ToolRun("osv-scanner", "ran", via, "; ".join(notes), hits=len(hits)), hits
+
+
+LOCKFILES = ("poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock", "requirements.txt")
+
+
+def count_unlocked_pyproject_dependencies(root: Path) -> int:
+    """Dependencies declared only as ranges in pyproject.toml (no lockfile) cannot be matched to advisories."""
+    import tomllib
+
+    path = root / "pyproject.toml"
+    if not path.is_file() or any((root / name).is_file() for name in LOCKFILES):
+        return 0
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (tomllib.TOMLDecodeError, OSError):
+        return 0
+    project = data.get("project", {})
+    deps = list(project.get("dependencies", []))
+    for extra in (project.get("optional-dependencies") or {}).values():
+        deps += extra
+    return len({re.split(r"[<>=!~;\[\s]", d, maxsplit=1)[0].lower() for d in deps if d.strip()})
 
 
 _REQ_LINE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._\-\[\],]*)\s*(.*)$")
@@ -372,7 +409,52 @@ def _fixed_versions(vulns: list[dict], ids: set[str], package: str) -> list[str]
             for rng in aff.get("ranges", []):
                 if rng.get("type") in ("ECOSYSTEM", "SEMVER"):
                     fixed |= {e["fixed"] for e in rng.get("events", []) if "fixed" in e}
-    return sorted(fixed, key=lambda s: [int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", s)])[:4]
+    return sorted(fixed, key=_version)
+
+
+def _version(s: str):
+    """Comparable version for PyPI and npm strings; falls back to the numeric parts."""
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return Version(s)
+    except InvalidVersion:
+        nums = re.findall(r"\d+", s) or ["0"]
+        return Version(".".join(nums[:4]))
+
+
+def _is_prerelease(s: str) -> bool:
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return Version(s).is_prerelease
+    except InvalidVersion:
+        return bool(re.search(r"[-.](alpha|beta|rc|pre|canary|next|dev)", s, re.I))
+
+
+def upgrade_target(current: str, fixes_per_advisory: list[list[str]]) -> tuple[str | None, int]:
+    """Lowest stable version that fixes every advisory: per advisory, the smallest stable fixed release
+    above `current`; overall, the highest of those. Never suggests a downgrade or a pre-release.
+    Returns (target or None, number of advisories with no stable fix above `current`)."""
+    cur = _version(current)
+    needs, unfixed = [], 0
+    for fixes in fixes_per_advisory:
+        above = [f for f in fixes if not _is_prerelease(f) and _version(f) > cur]
+        if above:
+            needs.append(min(above, key=_version))
+        else:
+            unfixed += 1
+    return (max(needs, key=_version) if needs else None), unfixed
+
+
+def _upgrade_advice(name: str, target: str | None, unfixed: int, total: int) -> str:
+    if target is None:
+        return f"No stable fixed version above the one in use is published for {name}; replace or isolate it."
+    advice = f"Upgrade {name} to at least {target} and re-lock dependencies."
+    if unfixed:
+        advice += (f" {unfixed} of {total} advisories have no stable fix above the current version yet; "
+                   f"check whether {name} can be replaced.")
+    return advice
 
 
 def parse_osv(data: dict, root: Path, strip_prefix: str | None = None) -> list[RawHit]:
@@ -397,10 +479,10 @@ def parse_osv(data: dict, root: Path, strip_prefix: str | None = None) -> list[R
             if not groups:
                 continue
             # One finding per vulnerable package (standard SCA practice): all advisories, highest score, upgrade.
-            advisories, scores, all_ids = [], [], set()
+            advisories, scores, fixes_per_advisory = [], [], []
             for group in groups:
                 ids = set(group.get("ids", []))
-                all_ids |= ids
+                fixes_per_advisory.append(_fixed_versions(vulns, ids, name))
                 aliases = sorted(set(group.get("aliases", [])) | ids)
                 shown = next((a for a in aliases if a.startswith("CVE-")), sorted(ids)[0] if ids else "advisory")
                 try:
@@ -413,7 +495,7 @@ def parse_osv(data: dict, root: Path, strip_prefix: str | None = None) -> list[R
                 advisories.append((score or 0.0, shown, summary.strip().splitlines()[0][:160] if summary else ""))
             advisories.sort(key=lambda a: -a[0])
             worst_id = advisories[0][1]
-            fixes = _fixed_versions(vulns, all_ids, name)
+            target, unfixed = upgrade_target(version, fixes_per_advisory)
             listing = "; ".join(f"{aid}{f' ({s})' if s else ''}{f': {txt}' if txt else ''}"
                                 for s, aid, txt in advisories[:6])
             more = f"; and {len(advisories) - 6} more" if len(advisories) > 6 else ""
@@ -426,8 +508,7 @@ def parse_osv(data: dict, root: Path, strip_prefix: str | None = None) -> list[R
                 f"Vulnerable dependency: {name} {version} ({len(advisories)} advisories, worst {worst_id})", detail, 8,
                 owasp_llm="LLM03" if name.lower() in AI_PACKAGES else None,
                 advisory_score=max(scores) if scores else None,
-                fix=(f"Upgrade {name} to at least {fixes[-1]} (fixed releases: {', '.join(fixes)}) and re-lock "
-                     f"dependencies." if fixes else f"No fixed version is published for {name}; replace or isolate it.")))
+                fix=_upgrade_advice(name, target, unfixed, len(advisories))))
     return hits
 
 

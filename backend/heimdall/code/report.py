@@ -11,6 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 from ..contracts import TriageVerdict
+from .plain import ACTION, group_findings, group_fix, group_likelihood, headline
 from .scan import ScanResult
 from .standards import OWASP_2021_NAMES, OWASP_LLM_2025_NAMES
 
@@ -103,6 +104,16 @@ def to_markdown(result: ScanResult) -> str:
         "| " + " | ".join(SEV_ORDER) + " |", "|" + "---|" * len(SEV_ORDER),
         "| " + " | ".join(str(sev.get(s, 0)) for s in SEV_ORDER) + " |", "",
     ]
+    groups = group_findings(active)
+    lines += ["## In plain language", "", headline(groups), ""]
+    for g in groups:
+        n = len(g.findings)
+        lines += [f"### {ACTION[g.severity][0]}: {g.plain.name} ({n} place{'s' if n != 1 else ''})", "",
+                  f"**What it is:** {g.plain.what}", "",
+                  "**What could happen:**", *[f"- {x}" for x in g.plain.impact], "",
+                  f"**How likely:** {group_likelihood(g.findings)}", "",
+                  f"**What to do:** {group_fix(g)}", ""]
+    lines += ["_Technical details for developers follow below._", ""]
     fp = sum(f.triage_verdict is TriageVerdict.FALSE_POSITIVE and not f.suppressed for f in result.findings)
     suppressed = [f for f in result.findings if f.suppressed]
     if fp:
