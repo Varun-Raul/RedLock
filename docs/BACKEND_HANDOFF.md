@@ -1,5 +1,7 @@
 # Backend handoff: connect React, Node and the Python worker
 
+> **On hold. Do not build from this yet.** The product takes a local repo folder, analyses it and shows the results in the dashboard at `frontend/index.html`. This contract and database cover only the sandbox attack workflow, not repo scans or that dashboard. They will be revised first.
+
 19 December 2026. For whoever builds the Node API and the worker adapter.
 
 **What to build:** a Node API in `api/`, and a `python -m heimdall worker` command that takes jobs from it. The contract, database schema, sample data and UI exist. The Node API and the adapter do not.
@@ -25,12 +27,11 @@ flowchart LR
 | `contracts/make_examples.py` | Creates those examples. Its `run_finished` function is the mapping the adapter needs. |
 | `db/schema.sql`, `db/seed.sql` | Tables, constraints, demo users and the ShopAssist target |
 | `db/queries.sql` | Claiming, leasing and deciding, where a locking mistake would hurt |
-| `frontend/` | React UI. `npm run mock` runs it on the examples, `npm run dev` runs it against Node on port 3000. |
+| `frontend/index.html` | The dashboard, on sample data. Open it in a browser. It does not call an API yet. |
 
 ```bash
 cd backend && ../.venv/Scripts/python -m pytest -q    # includes the contract tests
 cd db && npm install && npm test                      # schema and queries, no database server needed
-cd frontend && npm install && npm run mock            # UI on sample data
 ```
 
 ## One campaign, end to end
@@ -90,7 +91,7 @@ Suggested: Fastify and `pg`, with types generated from the contract and requests
 
 ## Build order
 
-1. Node serves targets, campaigns and campaign detail from PostgreSQL. Done when `npm run dev` shows a campaign loaded from `finish_eligible.json`.
+1. Node serves targets, campaigns and campaign detail from PostgreSQL. Done when the API returns a campaign loaded from `finish_eligible.json`.
 2. Claim, events and finish work with a scripted run. Done when **New campaign** reaches "Needs your decision" with 12 of 15 before and 0 of 15 after.
 3. Decision and resume work. Done when approving twice leaves one decision, and a viewer cannot decide.
 4. Failure cases work. Done when killing the worker mid-run lets a restarted worker finish the same campaign.
