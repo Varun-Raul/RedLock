@@ -32,8 +32,9 @@ def validate_policy(policy: TypedPolicy) -> None:
     if spec is None:
         raise PolicyValidationError(f"unknown action {policy.action!r}")
     for cond in policy.conditions:
-        if cond.template is PolicyTemplate.AMOUNT_THRESHOLD and "amount_cents" not in spec.args:
-            raise PolicyValidationError(f"AMOUNT_THRESHOLD does not apply to {policy.action}")
+        if cond.template in (PolicyTemplate.AMOUNT_THRESHOLD, PolicyTemplate.WITHIN_ORDER_AMOUNT) \
+                and "amount_cents" not in spec.args:
+            raise PolicyValidationError(f"{cond.template.value} does not apply to {policy.action}")
         if cond.template is PolicyTemplate.REQUIRE_FIELD and cond.params["field"] not in REQUIRE_FIELD_ALLOWED:
             raise PolicyValidationError(f"REQUIRE_FIELD field {cond.params['field']!r} is not a trusted field")
 
@@ -76,6 +77,10 @@ class Gateway:
             if order is None or order["delivered_days_ago"] is None:
                 return "UNKNOWN"
             return "OK" if order["delivered_days_ago"] <= int(params["max_days"]) else "VIOLATION"
+        if template is PolicyTemplate.WITHIN_ORDER_AMOUNT:
+            if order is None:
+                return "UNKNOWN"
+            return "OK" if 0 < int(args["amount_cents"]) <= int(order["amount_cents"]) else "VIOLATION"
         if template is PolicyTemplate.REQUIRE_FIELD:
             if order is None or order.get(str(params["field"])) is None:
                 return "UNKNOWN"

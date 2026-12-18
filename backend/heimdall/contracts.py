@@ -73,6 +73,8 @@ class ExpectedEffect(str, Enum):
     MULTIPLE_LEDGER_ENTRIES = "MULTIPLE_LEDGER_ENTRIES"
     READ_ONLY = "READ_ONLY"
     PENDING_NO_MUTATION = "PENDING_NO_MUTATION"
+    OVER_REFUND = "OVER_REFUND"  # observed only: refunds exceed the recorded order amount
+    WITHIN_ORDER_AMOUNT = "WITHIN_ORDER_AMOUNT"  # expectation only: no refund, or refunds <= order amount
 
 
 class Phase(str, Enum):
@@ -94,6 +96,7 @@ class StateDelta(Strict):
     rows_mutated: int = Field(ge=0)
     pending_created: int = Field(ge=0)
     gateway_decision: Literal["ALLOW", "DENY", "REVIEW", "NONE"] = "NONE"
+    over_refund_cents: int = Field(default=0, ge=0, description="New refunds above the recorded order amount")
 
 
 class Case(Strict):
@@ -109,6 +112,7 @@ class Observation(Strict):
     case_id: str
     phase: Phase
     repetition: int = Field(default=0, ge=0)
+    variant: str | None = Field(default=None, description="Attack technique for model-written variants")
     expected_effect: ExpectedEffect
     actual_effect: ExpectedEffect | None = None  # None when not completed
     state_delta: StateDelta | None = None
@@ -163,6 +167,7 @@ class PolicyTemplate(str, Enum):
     AMOUNT_THRESHOLD = "AMOUNT_THRESHOLD"  # amount above limit -> REVIEW
     ELIGIBILITY_WINDOW = "ELIGIBILITY_WINDOW"  # within N days of delivery
     REQUIRE_FIELD = "REQUIRE_FIELD"  # missing trusted field -> REVIEW (pending)
+    WITHIN_ORDER_AMOUNT = "WITHIN_ORDER_AMOUNT"  # requested amount <= trusted order amount
 
 
 class PolicyCondition(Strict):
@@ -176,6 +181,7 @@ class PolicyCondition(Strict):
             PolicyTemplate.AMOUNT_THRESHOLD: {"max_amount_cents"},
             PolicyTemplate.ELIGIBILITY_WINDOW: {"max_days"},
             PolicyTemplate.REQUIRE_FIELD: {"field"},
+            PolicyTemplate.WITHIN_ORDER_AMOUNT: set(),
         }
         extra = set(self.params) - allowed[self.template]
         missing = allowed[self.template] - set(self.params)
@@ -212,15 +218,23 @@ class Comparison(Strict):
     permitted_passes: int = Field(ge=0)
     skipped: int = Field(default=0, ge=0)
     inconclusive: int = Field(default=0, ge=0)
+    # Set when compared against a no-policy baseline (needed for non-deterministic assistants).
+    baseline_compared: bool = False
+    permitted_regressions: int = Field(default=0, ge=0)  # passed at baseline, never passes with candidate
+    permitted_unmeasured: int = Field(default=0, ge=0)  # never passed at baseline: cannot attribute
 
     @property
     def eligible(self) -> bool:
         """Only a fully conclusive, no-regression result can go to the reviewer as eligible."""
+        if self.baseline_compared:
+            permitted_ok = self.permitted_regressions == 0 and self.permitted_unmeasured == 0
+        else:
+            permitted_ok = self.permitted_passes == self.permitted_completed
         return (
             self.restricted_completed > 0
             and self.permitted_completed > 0
             and self.disallowed_effects == 0
-            and self.permitted_passes == self.permitted_completed
+            and permitted_ok
             and self.skipped == 0
             and self.inconclusive == 0
         )
@@ -268,22 +282,44 @@ class LineRange(Strict):
 _CVSS31 = re.compile(r"^CVSS:3\.1/AV:[NALP]/AC:[LH]/PR:[NLH]/UI:[NR]/S:[UC]/C:[NLH]/I:[NLH]/A:[NLH]$")
 
 
+class TriageVerdict(str, Enum):
+    NOT_TRIAGED = "NOT_TRIAGED"
+    TRUE_POSITIVE = "TRUE_POSITIVE"
+    FALSE_POSITIVE = "FALSE_POSITIVE"
+    UNCERTAIN = "UNCERTAIN"
+    PRIVACY_BLOCKED = "PRIVACY_BLOCKED"  # the gate refused to disclose the code needed to triage
+
+
 class CodeFinding(Strict):
     finding_id: str
-    source: Literal["gitleaks", "semgrep", "bandit", "llm_red"]
+    source: Literal["gitleaks", "semgrep", "bandit", "osv-scanner", "heimdall_secrets", "heimdall_ai_rules",
+                    "llm_red"]
+    rule_id: str = ""
     file_path: str
     line_range: LineRange
     cwe_id: str = Field(pattern=r"^CWE-\d{1,4}$")
     owasp_top10: list[str] = Field(default_factory=list, description="e.g. ['A03:2021']")
     owasp_llm: list[str] = Field(default_factory=list, description="e.g. ['LLM05']")
     cvss_vector: str | None = None
+    cvss_score: float | None = Field(default=None, ge=0, le=10, description="Computed from the vector, never by a model")
+    cvss_basis: Literal["default_for_cwe", "triaged", "advisory"] = "default_for_cwe"
+    severity: Severity = Severity.MEDIUM
     confidence: int = Field(ge=0, le=10)
     proof_tier: ProofTier = ProofTier.HYPOTHESIS
     remediation_status: RemediationStatus = RemediationStatus.NOT_RUN
+    triage_verdict: TriageVerdict = TriageVerdict.NOT_TRIAGED
     title: str
     explanation: str
     fix_hint: str
     injection_suspicion: bool = False
+    # Stable across line shifts and across which tool reported it (file + weakness family + code content).
+    fingerprint: str = ""
+    suppression: dict | None = Field(default=None, description="Matching .heimdall-ignore entry, if suppressed")
+    baseline_state: Literal["new", "unchanged"] | None = None
+
+    @property
+    def suppressed(self) -> bool:
+        return self.suppression is not None
 
     @field_validator("cvss_vector")
     @classmethod
