@@ -1,0 +1,15 @@
+# Run Heimdall with all scanners in Docker.
+#   TARGET=C:/path/to/repo docker compose run --rm scan
+#   docker compose run --rm demo
+services:
+  scan:
+    build: ./backend
+    command: ["scan", "/target", "--out", "/reports"]
+    volumes:
+      - ${TARGET:-./backend}:/target:ro
+      - ./reports:/reports
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  demo:
+    build: ./backend
+    command: []
