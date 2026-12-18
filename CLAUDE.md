@@ -38,4 +38,13 @@ The source set includes the 18-page RedLock action-security PDF and two Markdown
 3. Add the Blue adapter, policy validation and paired recheck. Cover invalid rules and legitimate-use regressions.
 4. Verify restart from a checkpoint, repeated resume and stale approval handling. Produce a report from a clean run.
 
-No backend commands are established yet. Document the actual entry point and test commands when implemented. Read existing changes before editing. After code changes run `graphify update .` and confirm important relationships in source. Update the living context with decisions, measured results and unresolved work. Keep generated graphs local.
+## Backend commands
+
+Code lives in `backend/heimdall/`, tests in `backend/tests/`. The venv is at the repo root (`.venv/`, git-ignored).
+
+```bash
+python -m venv .venv && .venv/Scripts/python -m pip install -e "backend[dev]"   # setup
+cd backend && ../.venv/Scripts/python -m pytest -q                              # tests
+```
+
+There is no runnable entry point yet; the LangGraph workflow is next. All cloud model calls must go through `heimdall.llm.GuardedLLM` with payloads from `heimdall.privacy.PrivacyGate`. Read existing changes before editing. After code changes run `graphify update .` and confirm important relationships in source. Update the living context with decisions, measured results and unresolved work. Keep generated graphs local.
