@@ -17,6 +17,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "httpx", "bandit"]
+# PyRIT attack strategies behind Heimdall's ledger scorer; install in a separate venv (.venv-pyrit)
+redteam = ["pyrit"]
 
 [tool.setuptools.packages.find]
 include = ["heimdall*"]
