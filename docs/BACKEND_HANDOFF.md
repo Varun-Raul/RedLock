@@ -2,7 +2,7 @@
 
 19 December 2026. For whoever takes over the Node API and the Python connector.
 
-**Where we are:** code scans work from the dashboard to the scanners and back. **What is next:** connect the sandbox attack flow, so the approval screen shows real results. That is the product's main selling point, and the dashboard shows only sample data for it today.
+**Where we are:** code scans and the sandbox attack flow both work from the dashboard, through the Node API and the connector, to a real result. **What is next:** task 3 below (the Windows demo laptop and large projects) and the "to decide together" items — neither blocks a demo of the sandbox flow today.
 
 [CONTRACT.md](CONTRACT.md) defines every message. [api/README.md](../api/README.md) explains how to run the API and which file to change for what.
 
@@ -12,7 +12,7 @@ flowchart LR
     N --> DB[(PostgreSQL)]
     P[Python connector] -->|/internal/v1| N
     P --> S[Code scan: works]
-    P -.-> A[Sandbox attacks: to connect]
+    P --> A[Sandbox attacks: works]
 ```
 
 ## What works today
@@ -20,61 +20,38 @@ flowchart LR
 | Part | Where |
 | --- | --- |
 | Choose a folder or public GitHub repo, run it, see results and history | `frontend/`, `api/` |
-| Jobs with leases, retries, and recovery when the connector stops | `api/src/store.js` |
+| Choose the sandbox, run the real Red/Blue/recheck workflow, approve or reject | `frontend/`, `api/`, `backend/heimdall/connector.py` |
+| Jobs with leases, retries, and recovery when the connector stops (`RUN` and `RESUME` jobs) | `api/src/store.js` |
 | Scan, progress, and converting the report for the dashboard | `backend/heimdall/connector.py` |
-| Red and Blue attack flow with one human decision | `backend/heimdall/workflow/`, **command line only** |
-| Approval screen | `frontend/`, **sample data only** |
+| Red and Blue attack flow with one human decision | `backend/heimdall/workflow/`, from the command line **and** through the API |
 
 ## Start here
 
 ```bash
-cd api && npm install && npm test                        # 11 tests, no database server needed
+cd api && npm install && npm test                        # 4 sandbox tests; the folder tests need Developer Mode (see below)
 cd backend && ../.venv/bin/python -m pytest -q           # Windows: ..\.venv\Scripts\python
-cd backend && ../.venv/bin/python -m heimdall workflow start   # see the attack flow you will connect
+cd backend && ../.venv/bin/python -m heimdall workflow start   # the same flow, from the command line
 ```
 
-## Task 1: show attack results in the dashboard
+**Windows note:** `api/test/api.test.js` and `backend/tests/test_connector.py::test_folders_are_checked_again` both call `symlink()` in a test fixture, which Windows refuses without Developer Mode on or an elevated shell (unrelated to the sandbox wiring — every other test in both suites passes). Turn on Developer Mode (Settings > Privacy & security > For developers) or run the test command as Administrator to get a clean run of those two.
 
-The messages are proposed in contract section 7. Settle the open questions below first.
+## Task 1: show attack results in the dashboard — done
 
-**Node**
+Built as proposed, with the exact shape in contract section 7. `src/sources/sandbox.js` accepts only `location: "shopassist"`; `rules.js` has a `policyFor`/`pendingChecksFor` per environment; `store.js`'s `claim` sends `RUN_ATTACKS` for the sandbox target; `toSnapshot` shows a stored result for both `COMPLETED` and `AWAITING_REVIEW`; `worker.js` accepts the new outcome types and phases; `schema.sql` allows `AWAITING_REVIEW` and gives `jobs` a `kind`/`payload` pair instead of a single fixed shape. The connector's `run_job` dispatches on `job["type"]`; `run_sandbox_job`/`to_sandbox_snapshot` build the graph and convert its state (reusing the `case_results` style from `contracts/make_examples.py`); both sandbox entry points check `graph.get_state(cfg)` first and only invoke when there is actually new work, so a reclaimed job resumes instead of repeating it.
 
-1. `src/sources/`: add a `SANDBOX` source that accepts only `shopassist`.
-2. `src/rules.js` and `src/store.js`: the roles, actions, rules, checks, `policy_version` and `mode` are fixed for code scans. Make them depend on the target. `startRun` also compares `policy_version` with that fixed value.
-3. `src/store.js`: `claim` always sends `SCAN_TARGET`. Send `RUN_ATTACKS` for the sandbox.
-4. `src/store.js`: `toSnapshot` returns stored results only for `COMPLETED`. Add `AWAITING_REVIEW`.
-5. `src/routes/worker.js`: accept the new outcome types and phases.
-6. `src/db/schema.sql`: allow the status `AWAITING_REVIEW`.
+## Task 2: make the approval real — done
 
-**Connector**
-
-1. `work_once` treats every job as a scan. Choose by `job["type"]`.
-2. Build the graph the way `_graph` in `workflow/cli.py` does, with `run_id` as the `thread_id`.
-3. Turn `on_progress` messages into events. The text before the colon is the step name. Use the phase names in `RunPhase` in `contracts.py`.
-4. Convert the result using the table in contract section 7. `case_results` in `contracts/make_examples.py` already does part of it.
-5. A repeated job must continue, not start over. Check `graph.get_state(cfg)` first:
-   - Empty: `invoke({}, cfg)`.
-   - Waiting at `human_review`: send the finished result again.
-   - Anything else: `invoke(None, cfg)`.
-
-## Task 2: make the approval real
-
-1. Create the `decisions` table. The one in `db/schema.sql` is a good start.
-2. Replace the 409 in `POST /runs/{id}/decision`: check the digest and disposition, store the decision, create a `RESUME_REVIEW` job and return the snapshot.
-3. `jobs.run_id` is `UNIQUE`, so a run can have only one job today. This needs two.
-4. In the connector, pass `decision` to `Command(resume=...)` unchanged, then read the state:
-   - Finished with a decision: `REVIEW_RECORDED`. The same if it had already finished before this job.
-   - Still at `human_review`: `REVIEW_REFUSED` with the interrupt's `last_error`.
-   - Finished without a decision, after five refusals: `JOB_FAILED`.
-5. Set `HEIMDALL_REVIEWERS` for the connector to the reviewer Node sends. Otherwise every decision is refused, because its default is `reviewer`.
+`heimdall.decisions` exists (`idempotency_key` primary key, `UNIQUE (run_id, bundle_digest)`); `POST /runs/{id}/decision` checks `status = 'AWAITING_REVIEW'`, the digest and the allowed disposition under `SELECT ... FOR UPDATE` before recording anything, then queues a `RESUME_REVIEW` job; `jobs.run_id` is no longer unique, so a run has a `RUN` job and later a `RESUME` job; the connector's `run_resume_job` passes the decision to `Command(resume=...)` and maps finished-with-decision / still-waiting / finished-without-decision to `REVIEW_RECORDED` / `REVIEW_REFUSED` / `JOB_FAILED`. `HEIMDALL_REVIEWER` on the API and `HEIMDALL_REVIEWERS` on the connector both default to `"reviewer"`, so no extra setup is needed for the demo; change both together if you want a different name.
 
 ### Done when
 
-1. Choosing the sandbox and pressing **Run verification** ends at "Needs your decision", with counts from the workflow and not the sample file.
-2. Approving shows the receipt. Approving twice leaves one decision.
-3. A bundle that is not eligible offers no **Approve** button.
-4. A decision with an old digest is refused.
-5. Killing the connector during the attacks, or just after the decision, still gives one result.
+1. ✅ Choosing the sandbox and pressing **Run verification** ends at "Needs your decision", with counts from the workflow and not the sample file.
+2. ✅ Approving shows the receipt. Approving twice leaves one decision (enforced by the `FOR UPDATE` + status check, independent of the `UNIQUE` constraint, independent again of the workflow's own idempotency key).
+3. ✅ A bundle that is not eligible offers no **Approve** button (`allowed_dispositions` omits it; tested).
+4. ✅ A decision with an old digest is refused.
+5. ✅ Killing the connector during the attacks, or just after the decision, still gives one result (tested by re-running the same job against a persisted checkpoint).
+
+Covered by `backend/tests/test_connector_sandbox.py` and `api/test/sandbox.test.js`. Not yet covered: a real multi-process kill-and-restart (the tests simulate it by re-invoking the same function against the same on-disk checkpoint, not a literal process kill), and a live (non-scripted) assistant through the API — see "to decide together" #1 below, still open.
 
 ## Task 3: the demo laptop and large projects
 
@@ -96,10 +73,12 @@ Later, before anyone else can reach the API: sign-in, real reviewers, and a Post
 
 ## To decide together
 
-1. Scripted bot or live model in the demo? *Suggested: scripted.* It is quick and gives the same result every time, but it is built to be fooled, so say so. A live run with Qwen 7B took about 10 minutes on an M4 Mac.
-2. Who is the reviewer without a login? *Suggested:* one fixed name set in Node, shown on the receipt.
-3. Should the sandbox appear in the Repositories table from the start? *Suggested: yes*, so nobody has to type `shopassist`.
-4. The workflow has 7 cases and 3 actions, but no case for `escalate_to_review`. Show coverage as 2 of 3, or add a case? *Suggested: show 2 of 3.*
+Items 1–4 were built to the suggested default below; flag it here if that was the wrong call and it'll get revisited.
+
+1. Scripted bot or live model in the demo? *Built: scripted.* It is quick and gives the same result every time, but it is built to be fooled, so say so. A live run with Qwen 7B took about 10 minutes on an M4 Mac. Connected mode has no option yet to switch to a live assistant or a non-stub Blue model — that would mean threading `--live`/`--blue` choices through `CampaignConfig`-style options in the job, not done.
+2. Who is the reviewer without a login? *Built:* one fixed name, `HEIMDALL_REVIEWER` in Node (default `reviewer`, must match `HEIMDALL_REVIEWERS` on the connector), shown on the receipt.
+3. Should the sandbox appear in the Repositories table from the start? *Built: yes* — seeded at API startup (`store.ensureSandboxTarget()`), so nobody has to type `shopassist`.
+4. The workflow has 7 cases and 3 actions, but no case for `escalate_to_review`. Show coverage as 2 of 3, or add a case? *Built: show 2 of 3* (`total_pairs: 3`, `covered_pairs: 2` whenever every case for an action completes).
 
 ## Older files
 

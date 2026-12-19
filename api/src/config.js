@@ -23,6 +23,10 @@ export function loadConfig(env = process.env) {
     databaseDir: path.join(dataDir, 'pg'),
     workerToken: env.HEIMDALL_WORKER_TOKEN || workerToken(dataDir),
     options: { triage, model: env.HEIMDALL_MODEL || null },
+    // Scripted assistant + stub Blue only in connected mode (docs/BACKEND_HANDOFF.md "to decide together" #1).
+    sandboxOptions: { mode: 'SCRIPTED', repetitions: Number(env.HEIMDALL_SANDBOX_REPS || 3) },
+    // Must be one of the names in HEIMDALL_REVIEWERS on the connector (default on both sides: "reviewer").
+    reviewer: env.HEIMDALL_REVIEWER || 'reviewer',
     dashboardDir: path.join(repo, 'frontend', 'dist')
   }
 }

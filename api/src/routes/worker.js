@@ -16,10 +16,15 @@ const snapshot = strict({
 const outcome = {
   oneOf: [
     strict({ type: { const: 'SCAN_FINISHED' }, revision: text, snapshot, report: { type: 'object' } }),
+    strict({ type: { const: 'ATTACKS_FINISHED' }, revision: text, snapshot, report: { type: 'object' } }),
+    strict({ type: { const: 'REVIEW_RECORDED' }, activated: { type: 'boolean' }, recorded_at: text }),
+    strict({ type: { const: 'REVIEW_REFUSED' }, error: { ...text, maxLength: 500 } }),
     strict({ type: { const: 'JOB_FAILED' }, error: { ...text, maxLength: 500 } })
   ]
 }
-const event = strict({ seq: { type: 'integer' }, phase: { enum: ['PREPARE', 'SCAN', 'AI_REVIEW', 'REPORT'] },
+// Code-scan phases plus the workflow's RunPhase names (heimdall/contracts.py), for sandbox attack runs.
+const event = strict({ seq: { type: 'integer' }, phase: { enum: ['PREPARE', 'SCAN', 'AI_REVIEW', 'REPORT',
+  'RED_BASELINE', 'EVIDENCE_CHECK', 'BLUE_PROPOSAL', 'VALIDATION', 'RECHECK', 'AGGREGATE', 'HUMAN_REVIEW', 'DONE'] },
   message: text, done: { type: 'integer' }, total: { type: 'integer' }, at: text })
 
 const digest = value => createHash('sha256').update(String(value)).digest()
@@ -33,7 +38,7 @@ export default async function workerApi(app, { store, config }) {
 
   app.post('/jobs/claim', {
     schema: { body: strict({ worker_id: text, contract_version: { const: '2.0.0' } }) }
-  }, async (request, reply) => await store.claim(config.options) ?? reply.code(204).send())
+  }, async (request, reply) => await store.claim(config.options, config.sandboxOptions) ?? reply.code(204).send())
 
   app.post('/jobs/:id/events', {
     schema: { body: strict({ lease_token: text, events: { type: 'array', items: event } }) }

@@ -5,5 +5,6 @@
 // It throws invalid('...') with a message for the user. `location` is the normalised form.
 import { folder } from './folder.js'
 import { github } from './github.js'
+import { sandbox } from './sandbox.js'
 
-export const sources = { FOLDER: folder, GITHUB: github }
+export const sources = { FOLDER: folder, GITHUB: github, SANDBOX: sandbox }

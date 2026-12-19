@@ -33,6 +33,7 @@ export async function buildApp({ config, db, sources = defaultSources, logger = 
   app.setNotFoundHandler((request, reply) => reply.code(404).send({ code: 'NOT_FOUND', message: 'Not found.' }))
 
   const store = createStore(db)
+  await store.ensureSandboxTarget() // so ShopAssist is in the Repositories table from the start
   await app.register(dashboardApi, { prefix: '/api/v1', store, sources, config })
   await app.register(workerApi, { prefix: '/internal/v1', store, config })
   await app.register(pages, { dir: config.dashboardDir })

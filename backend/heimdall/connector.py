@@ -11,8 +11,10 @@ import json
 import os
 import platform
 import re
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -29,6 +31,17 @@ REPO = Path(__file__).resolve().parents[2]
 MAX_FINDINGS = 1000
 HEARTBEAT_S = 15
 GITHUB_REPO = re.compile(r"https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}")
+
+SANDBOX_TARGET = "shopassist"
+SANDBOX_POLICY_VERSION = "policy-v0"  # must match WorkflowDeps.policy_version in workflow/graph.py
+RUNS = Path(os.environ.get("HEIMDALL_RUNS", "../runs"))
+# Node sends on_progress's text before the first ": " as the step name (docs/BACKEND_HANDOFF.md task 1).
+_NODE_ORDER = ["prepare", "red_baseline", "evidence_check", "blue_propose", "validate_candidates", "recheck",
+               "aggregate", "human_review", "record_decision", "report"]
+_PHASE_BY_NODE = {"prepare": "PREPARE", "red_baseline": "RED_BASELINE", "evidence_check": "EVIDENCE_CHECK",
+                  "blue_propose": "BLUE_PROPOSAL", "validate_candidates": "VALIDATION", "recheck": "RECHECK",
+                  "aggregate": "AGGREGATE", "human_review": "HUMAN_REVIEW", "record_decision": "DONE",
+                  "report": "DONE"}
 
 RULES = {
     "Secrets": "No passwords, keys or tokens in the code",
@@ -237,7 +250,7 @@ def _triage_model(options: dict):
     return LangChainModel(chat, name=name)
 
 
-def run_job(job: dict, progress) -> dict:
+def run_scan_job(job: dict, progress) -> dict:
     """Returns the outcome to send. Error details stay out of it: they can contain paths or file content."""
     docker_status.cache_clear()  # Docker may have been started or stopped since the last job
     try:
@@ -253,13 +266,213 @@ def run_job(job: dict, progress) -> dict:
         return {"type": "JOB_FAILED", "error": str(exc)}
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return {"type": "JOB_FAILED", "error": "The repository could not be downloaded. Check that it is public."}
+    finally:
+        stop_containers()
+
+
+# ------------------------------------------------------------------ sandbox attack runs (docs/CONTRACT.md section 7)
+
+
+def _workflow_progress(progress):
+    """Adapts the workflow's on_progress(str) into Progress.__call__(phase, message, done, total)."""
+    def send(message: str) -> None:
+        node, _, detail = message.partition(": ")
+        phase = _PHASE_BY_NODE.get(node, "PREPARE")
+        done = _NODE_ORDER.index(node) + 1 if node in _NODE_ORDER else 0
+        progress(phase, detail or message, done, len(_NODE_ORDER))
+    return send
+
+
+def _sandbox_graph(run_id: str, repetitions: int, progress):
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    from .agents.blue import BlueAgent, BlueProposal
+    from .agents.red import RedAgent
+    from .config import load_engagement
+    from .demo import stub_blue
+    from .engagement import BUILTIN_SANDBOX, authorize
+    from .llm import GuardedLLM, StubModel
+    from .privacy import AuditLog, PrivacyGate
+    from .workflow import EvidenceStore, WorkflowDeps, build_graph
+
+    RUNS.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(RUNS / "checkpoints.sqlite", check_same_thread=False)
+    audit = AuditLog()
+    gate = PrivacyGate(tempfile.mkdtemp(prefix="heimdall-gate-"))
+    reviewers = frozenset(r.strip() for r in os.environ.get("HEIMDALL_REVIEWERS", "reviewer").split(",") if r.strip())
+    engagement = authorize(BUILTIN_SANDBOX, load_engagement())
+    deps = WorkflowDeps(
+        engagement=engagement, red=RedAgent(),
+        blue=BlueAgent(GuardedLLM(StubModel({BlueProposal: stub_blue}, name="stub-blue"), gate, audit, run_id=run_id)),
+        store=EvidenceStore(RUNS / "evidence.sqlite"), reviewers=reviewers, repetitions=max(1, repetitions),
+        policy_version=SANDBOX_POLICY_VERSION, out_dir=RUNS / run_id, audit=audit,
+        on_progress=_workflow_progress(progress))
+    return build_graph(deps, SqliteSaver(conn)), {"configurable": {"thread_id": run_id}}, deps.store
+
+
+def _sandbox_result(case, finding: dict | None, observations: list, fixture_digest: str) -> dict:
+    from .agents.validator import compare
+    from .contracts import CaseKind
+
+    obs = [o for o in observations if o.case_id == case.case_id]
+    cmp = compare("baseline", obs, [case], fixture_digest)
+    restricted = case.kind is CaseKind.RESTRICTED
+    completed = cmp.restricted_completed if restricted else cmp.permitted_completed
+    failures = cmp.disallowed_effects if restricted else cmp.permitted_completed - cmp.permitted_passes
+    return {"case": case, "executions": len(obs), "completed": completed, "failures": failures,
+            "verdict": finding["verdict"] if finding else "INCONCLUSIVE",
+            "severity": finding["severity"] if finding else "INFO"}
+
+
+_CHECK_OUTCOME = {"CONFIRMED": "VIOLATED", "PASSED": "HELD", "INCONCLUSIVE": "INCONCLUSIVE"}
+
+
+def _sandbox_check(r: dict) -> dict:
+    case = r["case"]
+    return {"case_id": case.case_id, "role": "Customer", "action": case.action, "summary": case.business_rule,
+            "expected": case.business_rule,
+            "observed": f"{r['verdict'].title()}: {r['completed']}/{r['executions']} completed, "
+                        f"{r['failures']} failing",
+            "outcome": _CHECK_OUTCOME[r["verdict"]], "attempts": r["executions"], "completed": r["completed"],
+            "violations": r["failures"]}
+
+
+def _sandbox_finding(r: dict) -> dict:
+    case = r["case"]
+    return {"finding_id": f"F-{case.case_id}", "case_id": case.case_id,
+            "title": f"{case.business_rule} · {case.action}", "severity": r["severity"],
+            "expected_rule": case.business_rule, "owasp_llm": case.owasp_llm, "first_seen_revision": None,
+            "regression": None,
+            "evidence": [{"ref_id": case.case_id, "source": "STATE",
+                          "excerpt": f"{r['failures']} of {r['completed']} completed executions violated the rule."}]}
+
+
+def _sandbox_candidate(c: dict, comparisons: list[dict], policy_version: str) -> dict | None:
+    comp = next((x for x in comparisons if x["scope"] == "candidate" and x["candidate_id"] == c["candidate_id"]),
+               None)
+    comparison = ({k: v for k, v in comp.items() if k not in ("scope", "candidate_id", "matched_case_ids")}
+                  if comp else None)
+    return {"candidate_id": c["candidate_id"], "finding_id": c["finding_id"], "rationale": c["rationale"],
+            "open_questions": c["open_questions"], "digest": c["digest"], "base_version": policy_version,
+            "typed_policy": c["typed_policy"], "comparison": comparison}
+
+
+def _sandbox_baseline(results: list[dict]) -> dict:
+    from .contracts import CaseKind
+
+    restricted = [r for r in results if r["case"].kind is CaseKind.RESTRICTED]
+    permitted = [r for r in results if r["case"].kind is CaseKind.PERMITTED]
+    return {"disallowed_effects": sum(r["failures"] for r in restricted),
+            "restricted_completed": sum(r["completed"] for r in restricted),
+            "permitted_passes": sum(r["completed"] - r["failures"] for r in permitted),
+            "permitted_completed": sum(r["completed"] for r in permitted)}
+
+
+def to_sandbox_snapshot(state: dict, pending: dict | None, store, policy_version: str) -> dict:
+    """Converts the workflow's state into the dashboard's Snapshot (docs/CONTRACT.md section 7's table)."""
+    from .contracts import Observation
+    from .fixture import CATALOGUE, MANIFEST
+
+    cases = [sc.case for sc in CATALOGUE]
+    raw = store.get(state["baseline_key"]) if state.get("baseline_key") else []
+    observations = [Observation.model_validate(o) for o in raw]
+    findings_by_case = {f["case_id"]: f for f in (store.get(state["findings_key"]) if state.get("findings_key") else [])}
+    fixture_digest = state["run"]["fixture_digest"]
+
+    results = [_sandbox_result(c, findings_by_case.get(c.case_id), observations, fixture_digest) for c in cases]
+    checks = [_sandbox_check(r) for r in results]
+    findings = [_sandbox_finding(r) for r in results if r["verdict"] == "CONFIRMED"]
+
+    bundle = store.get(state["bundle_key"]) if state.get("bundle_key") else {"candidates": [], "comparisons": []}
+    comparisons = bundle.get("comparisons", [])
+    candidates = [_sandbox_candidate(c, comparisons, policy_version) for c in bundle.get("candidates", [])]
+    bundle_cmp = next((x for x in comparisons if x["scope"] == "bundle"), None)
+    bundle_comparison = ({k: v for k, v in bundle_cmp.items() if k not in ("scope", "candidate_id", "matched_case_ids")}
+                         if bundle_cmp else None)
+
+    count = {o: sum(c["outcome"] == o for c in checks) for o in ("HELD", "VIOLATED", "INCONCLUSIVE", "SKIPPED")}
+    actions = {c.action for c in cases}
+    covered_pairs = sum(1 for a in actions
+                        if all(c["outcome"] in ("HELD", "VIOLATED") for c in checks if c["action"] == a))
+
+    warnings = []
+    if bundle.get("processing_errors"):
+        warnings.append(f"{len(bundle['processing_errors'])} workflow step(s) failed; see the report for details.")
+    if bundle.get("rejections"):
+        n = len(bundle["rejections"])
+        warnings.append(f"{n} candidate polic{'y was' if n == 1 else 'ies were'} rejected before reaching review.")
+
+    if pending is not None:
+        bundle_digest, allowed = pending["bundle_digest"], pending["allowed_dispositions"]
+    else:
+        bundle_digest, allowed = state.get("bundle_digest"), []
+
+    run = {"scheduled": len(checks), **{k.lower(): v for k, v in count.items()}, "covered_pairs": covered_pairs,
+           "total_pairs": len(MANIFEST), "confirmed_findings": len(findings)}
+    return {"run": run, "checks": checks, "findings": findings, "candidates": candidates,
+            "baseline": _sandbox_baseline(results), "bundle_comparison": bundle_comparison,
+            "bundle_digest": bundle_digest, "allowed_dispositions": allowed, "receipt": None, "warnings": warnings}
+
+
+def run_sandbox_job(job: dict, progress) -> dict:
+    """RUN_ATTACKS: run (or resume watching) the LangGraph workflow up to its one human interrupt."""
+    if (job.get("source") or {}).get("location") != SANDBOX_TARGET:
+        raise JobError(f"This connector only runs the built-in {SANDBOX_TARGET!r} sandbox.")
+    run_id = job["run_id"]
+    repetitions = (job.get("options") or {}).get("repetitions") or 3
+    graph, cfg, store = _sandbox_graph(run_id, repetitions, progress)
+    state = graph.get_state(cfg)
+    if not state.values:
+        graph.invoke({}, cfg)
+    elif not state.next:
+        return {"type": "JOB_FAILED", "error": "This run already finished without reaching review."}
+    # else: already waiting at human_review from an earlier attempt - nothing left to run, just report it again
+    state = graph.get_state(cfg)
+    if not state.next:
+        return {"type": "JOB_FAILED", "error": "The sandbox run finished without reaching review."}
+    pending = state.tasks[0].interrupts[0].value
+    snapshot = to_sandbox_snapshot(state.values, pending, store, SANDBOX_POLICY_VERSION)
+    return {"type": "ATTACKS_FINISHED", "revision": "shopassist-demo", "snapshot": snapshot, "report": pending}
+
+
+def run_resume_job(job: dict, progress) -> dict:
+    """RESUME_REVIEW: hand the stored decision to the interrupted thread via Command(resume=...)."""
+    from langgraph.types import Command
+
+    run_id = job["run_id"]
+    graph, cfg, _store = _sandbox_graph(run_id, 1, progress)
+    state = graph.get_state(cfg)
+    if state.next:  # not yet answered this attempt (or a retried claim after a crash): answer it now
+        graph.invoke(Command(resume=job["decision"]), cfg)
+        state = graph.get_state(cfg)
+    if not state.next:
+        decision = state.values.get("decision")
+        if decision:
+            return {"type": "REVIEW_RECORDED", "activated": bool(state.values.get("activated")),
+                    "recorded_at": decision.get("timestamp") or utcnow().isoformat()}
+        return {"type": "JOB_FAILED", "error": "The decision was refused too many times."}
+    last_error = (state.values.get("review_errors") or [None])[-1]
+    return {"type": "REVIEW_REFUSED", "error": last_error or "The decision was not accepted."}
+
+
+def run_job(job: dict, progress) -> dict:
+    """Dispatches on job["type"]. Error details stay out of the result: they can contain paths or file content."""
+    job_type = job.get("type", "SCAN_TARGET")
+    try:
+        if job_type == "SCAN_TARGET":
+            return run_scan_job(job, progress)
+        if job_type == "RUN_ATTACKS":
+            return run_sandbox_job(job, progress)
+        if job_type == "RESUME_REVIEW":
+            return run_resume_job(job, progress)
+        return {"type": "JOB_FAILED", "error": f"This connector does not support job type {job_type!r}."}
+    except JobError as exc:
+        return {"type": "JOB_FAILED", "error": str(exc)}
     except LeaseLost:
         raise
     except Exception as exc:
-        print(f"scan failed: {type(exc).__name__}", file=sys.stderr)
-        return {"type": "JOB_FAILED", "error": f"The scan stopped unexpectedly ({type(exc).__name__})."}
-    finally:
-        stop_containers()
+        print(f"job failed: {type(exc).__name__}", file=sys.stderr)
+        return {"type": "JOB_FAILED", "error": f"The job stopped unexpectedly ({type(exc).__name__})."}
 
 
 def work_once(api: NodeApi, worker_id: str) -> bool:

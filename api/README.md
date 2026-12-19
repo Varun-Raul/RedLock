@@ -29,15 +29,15 @@ Open http://localhost:3000, enter a folder's full path or `https://github.com/ow
 | `src/store.js` | Change what is stored, and the job and lease rules |
 | `src/sources/` | Accept another kind of input |
 | `src/db/` | Change tables (`schema.sql`) or the database connection |
-| `src/rules.js` | Change the checks and rules shown before a scan finishes. Keep it equal to `backend/heimdall/connector.py` |
+| `src/rules.js` | Change the checks and rules shown before a scan or sandbox run finishes. Keep the sandbox list equal to `backend/heimdall/fixture/cases.py` and `shopassist.py` |
 
 ## Connectors
 
-- **Source** (what to scan): `folder.js` and `github.js`. To add one, copy `folder.js`, list it in `sources/index.js`, and teach `open_source` in `backend/heimdall/connector.py` to open it. Both sides check the input.
+- **Source** (what to scan): `folder.js`, `github.js` and `sandbox.js` (the only location it accepts is `shopassist`). To add one, copy `folder.js`, list it in `sources/index.js`, and teach `open_source`/`run_job` in `backend/heimdall/connector.py` to open it. Both sides check the input.
 - **Database**: embedded PostgreSQL in `api/.data/` by default. Set `DATABASE_URL` for a real server. The SQL is the same.
-- **Scanner**: `backend/heimdall/connector.py` takes a job, runs the scan and converts the report for the dashboard.
+- **Scanner / sandbox**: `backend/heimdall/connector.py` takes a job and either runs the scan (`SCAN_TARGET`) or drives the LangGraph workflow up to its one human interrupt (`RUN_ATTACKS`) or past it with a decision (`RESUME_REVIEW`), converting the result for the dashboard either way. See contract section 7.
 
 ## Not built yet
 
-- Sandbox attack runs, so the approval buttons never appear here. `POST /runs/{id}/decision` always answers 409. See contract section 7.
-- Sign-in. The API answers on this computer only.
+- Sign-in. The API answers on this computer only, and the reviewer on a sandbox decision is the single fixed identity in `HEIMDALL_REVIEWER` (default `reviewer`), never a logged-in user.
+- A real PostgreSQL server has not been exercised under concurrent sandbox decisions; only the embedded PGlite path and `node --test` are verified.

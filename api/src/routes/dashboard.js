@@ -1,5 +1,3 @@
-import { conflict } from '../errors.js'
-
 const text = maxLength => ({ type: 'string', minLength: 1, maxLength })
 const body = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
 const headers = { type: 'object', required: ['idempotency-key'], properties: { 'idempotency-key': text(200) } }
@@ -24,11 +22,9 @@ export default async function dashboardApi(app, { store, sources, config }) {
   }, async (request, reply) => reply.code(201).send(await store.startRun(request.body, request.headers['idempotency-key'])))
 
   // Only sandbox runs have something to approve, and they come after scans (contract section 7).
+  // The reviewer is a fixed identity Node owns; it never comes from the request body.
   app.post('/runs/:id/decision', {
     schema: { headers, body: body({ disposition: { type: 'string', enum: ['APPROVE', 'REJECT', 'REQUEST_EVIDENCE'] },
       reason: text(1000), bundle_digest: text(200) }) }
-  }, async ({ params }) => {
-    await store.snapshot(params.id)
-    throw conflict('REVIEW_CHANGED', 'This run has nothing to approve.')
-  })
+  }, async ({ params, body }) => store.decision(params.id, body, config.reviewer))
 }

@@ -1,35 +1,48 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { conflict, notFound } from './errors.js'
-import { POLICY_VERSION, pendingChecks, policy } from './rules.js'
+import { pendingChecksFor, policyFor } from './rules.js'
 
 const MAX_ATTEMPTS = 3
 const LEASE = "now() + interval '60 seconds'"
 const iso = time => time && new Date(time).toISOString()
 
+export const targetId = (type, location, name) => {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)
+  return `tgt-${slug}-${createHash('sha256').update(`${type}:${location}`).digest('hex').slice(0, 8)}`
+}
+
 const toTarget = row => ({
-  target_id: row.target_id, name: row.name, environment: row.environment, revision: row.revision, ...policy,
-  source: { type: row.source_type, location: row.location }
+  target_id: row.target_id, name: row.name, environment: row.environment, revision: row.revision,
+  ...policyFor(row.environment), source: { type: row.source_type, location: row.location }
 })
 
-// Counts come from the connector. Until then they are zero.
-const toRun = row => ({
-  run_id: row.run_id, target_id: row.target_id, revision: row.revision, policy_version: POLICY_VERSION,
-  created_at: iso(row.created_at), finished_at: iso(row.finished_at), status: row.status, phase: row.phase,
-  mode: 'CODE_SCAN', scheduled: 6, held: 0, violated: 0, inconclusive: 0, skipped: 0,
-  covered_pairs: 0, total_pairs: 4, confirmed_findings: 0, critical_regressions: null, ...row.counts
-})
+// Counts come from the connector. Until then they are zero. Defaults differ for a sandbox run (7
+// cases, 3 actions) vs a scan (6 checks, 4 action pairs) - see docs/CONTRACT.md section 4.
+const toRun = row => {
+  const d = row.mode === 'SCRIPTED' ? { scheduled: 7, total_pairs: 3 } : { scheduled: 6, total_pairs: 4 }
+  return { run_id: row.run_id, target_id: row.target_id, revision: row.revision, policy_version: row.policy_version,
+    created_at: iso(row.created_at), finished_at: iso(row.finished_at), status: row.status, phase: row.phase,
+    mode: row.mode, held: 0, violated: 0, inconclusive: 0, skipped: 0, covered_pairs: 0, confirmed_findings: 0,
+    critical_regressions: null, ...d, ...row.counts }
+}
 
 const COUNTS = ['scheduled', 'held', 'violated', 'inconclusive', 'skipped', 'covered_pairs', 'total_pairs', 'confirmed_findings']
 const pick = run => Object.fromEntries(COUNTS.filter(key => run && key in run).map(key => [key, run[key]]))
 
+// A run with a stored result (a scan, or a sandbox run that reached human review) always shows it.
+// allowed_dispositions is only ever non-empty while a decision is actually awaited (contract section 7's table).
 function toSnapshot(row) {
   const run = toRun({ ...row, counts: pick(row.snapshot?.run) })
-  if (row.status === 'COMPLETED') return { ...row.snapshot, run }
+  if (row.snapshot) {
+    const allowed = row.status === 'AWAITING_REVIEW' ? (row.snapshot.allowed_dispositions || []) : []
+    const warnings = row.status === 'FAILED' ? [...(row.snapshot.warnings || []), row.error] : (row.snapshot.warnings || [])
+    return { ...row.snapshot, run, allowed_dispositions: allowed, warnings }
+  }
   const warnings = []
   if (row.status === 'FAILED') warnings.push(row.error)
   if (row.status === 'QUEUED') warnings.push('Waiting for the scanner. If nothing happens, start it with: python -m heimdall worker')
-  const checks = pendingChecks()
+  const checks = pendingChecksFor(row.mode === 'SCRIPTED' ? 'SANDBOX' : 'LOCAL')
   if (row.status === 'FAILED') {
     run.inconclusive = checks.length
     for (const check of checks) Object.assign(check, { outcome: 'INCONCLUSIVE', observed: 'The scan did not finish' })
@@ -65,7 +78,16 @@ export function createStore(db) {
   const failRun = (query, runId, error) => query(
     `UPDATE heimdall.runs SET status = 'FAILED', phase = 'DONE', finished_at = now(), error = $2 WHERE run_id = $1`, [runId, error])
 
+  async function ensureSandboxTarget() {
+    const id = targetId('SANDBOX', 'shopassist', 'ShopAssist')
+    await db.query(
+      `INSERT INTO heimdall.targets (target_id, name, environment, source_type, location, revision, selected)
+       VALUES ($1, 'ShopAssist', 'SANDBOX', 'SANDBOX', 'shopassist', 'shopassist-demo', false)
+       ON CONFLICT (target_id) DO NOTHING`, [id])
+  }
+
   return {
+    ensureSandboxTarget,
     target: async () => toTarget(await selectedTarget()),
 
     async targets() {
@@ -85,8 +107,7 @@ export function createStore(db) {
     },
 
     selectTarget: (type, environment, { location, name, revision }) => transaction(async query => {
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)
-      const id = `tgt-${slug}-${createHash('sha256').update(`${type}:${location}`).digest('hex').slice(0, 8)}`
+      const id = targetId(type, location, name)
       await query('UPDATE heimdall.targets SET selected = false WHERE selected')
       const [row] = await query(
         `INSERT INTO heimdall.targets (target_id, name, environment, source_type, location, revision, selected)
@@ -118,23 +139,26 @@ export function createStore(db) {
             return toRun({ ...earlier, status: 'QUEUED', phase: null, finished_at: null })
           }
           const target = await selectedTarget(query)
-          if (input.target_id !== target.target_id || input.policy_version !== POLICY_VERSION)
+          const { policy_version } = policyFor(target.environment)
+          if (input.target_id !== target.target_id || input.policy_version !== policy_version)
             throw conflict('TARGET_CHANGED', 'The chosen folder or repository changed. Refresh and try again.')
           const runId = `run-${randomUUID().slice(0, 13)}`
+          const mode = target.environment === 'SANDBOX' ? 'SCRIPTED' : 'CODE_SCAN'
           const [row] = await query(
-            `INSERT INTO heimdall.runs (run_id, target_id, revision, idempotency_key, request) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [runId, target.target_id, target.revision, key, JSON.stringify(input)])
-          await query('INSERT INTO heimdall.jobs (job_id, run_id) VALUES ($1, $2)', [`job-${randomUUID()}`, runId])
+            `INSERT INTO heimdall.runs (run_id, target_id, revision, mode, policy_version, idempotency_key, request)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+            [runId, target.target_id, target.revision, mode, policy_version, key, JSON.stringify(input)])
+          await query('INSERT INTO heimdall.jobs (job_id, run_id, kind) VALUES ($1, $2, $3)', [`job-${randomUUID()}`, runId, 'RUN'])
           return toRun(row)
         })
       } catch (error) {
         if (error.code === '23505' && error.constraint === 'one_active_run')
-          throw conflict('RUN_ACTIVE', 'A scan of this folder or repository is already running.')
+          throw conflict('RUN_ACTIVE', 'A scan or attack run of this target is already running.')
         throw error
       }
     },
 
-    claim: options => db.transaction(async query => {
+    claim: (scanOptions, sandboxOptions) => db.transaction(async query => {
       const dead = await query(
         `UPDATE heimdall.jobs SET status = 'DONE'
          WHERE status = 'LEASED' AND lease_expires_at < now() AND attempt >= ${MAX_ATTEMPTS} RETURNING run_id`)
@@ -146,12 +170,15 @@ export function createStore(db) {
                          ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
          RETURNING *`, [randomUUID()])
       if (!job) return null
+      const common = { job_id: job.job_id, run_id: job.run_id, attempt: job.attempt,
+        lease_token: job.lease_token, lease_expires_at: iso(job.lease_expires_at) }
+      if (job.kind === 'RESUME') return { type: 'RESUME_REVIEW', ...common, decision: job.payload }
       const [target] = await query(
         `UPDATE heimdall.runs r SET status = 'RUNNING', phase = 'PREPARE' FROM heimdall.targets t
-         WHERE r.run_id = $1 AND t.target_id = r.target_id RETURNING t.source_type, t.location`, [job.run_id])
-      return { type: 'SCAN_TARGET', job_id: job.job_id, run_id: job.run_id, attempt: job.attempt,
-        lease_token: job.lease_token, lease_expires_at: iso(job.lease_expires_at),
-        source: { type: target.source_type, location: target.location }, options }
+         WHERE r.run_id = $1 AND t.target_id = r.target_id RETURNING t.source_type, t.location, t.environment`, [job.run_id])
+      return target.environment === 'SANDBOX'
+        ? { type: 'RUN_ATTACKS', ...common, source: { type: 'SANDBOX', location: target.location }, options: sandboxOptions }
+        : { type: 'SCAN_TARGET', ...common, source: { type: target.source_type, location: target.location }, options: scanOptions }
     }),
 
     progress: (jobId, token, events) => db.transaction(async query => {
@@ -168,9 +195,53 @@ export function createStore(db) {
       if (job.status === 'DONE') return // Repeated call: the first result stands.
       await query("UPDATE heimdall.jobs SET status = 'DONE' WHERE job_id = $1", [jobId])
       if (outcome.type === 'JOB_FAILED') return void await failRun(query, job.run_id, outcome.error)
+      if (outcome.type === 'SCAN_FINISHED' || outcome.type === 'ATTACKS_FINISHED') {
+        const status = outcome.type === 'SCAN_FINISHED' ? 'COMPLETED' : 'AWAITING_REVIEW'
+        const phase = outcome.type === 'SCAN_FINISHED' ? 'DONE' : 'HUMAN_REVIEW'
+        const finishedAt = outcome.type === 'SCAN_FINISHED' ? 'now()' : 'finished_at'
+        return void await query(
+          `UPDATE heimdall.runs SET status = $2, phase = $3, finished_at = ${finishedAt}, revision = $4, snapshot = $5, report = $6
+           WHERE run_id = $1`,
+          [job.run_id, status, phase, outcome.revision, JSON.stringify(outcome.snapshot), JSON.stringify(outcome.report)])
+      }
+      if (outcome.type === 'REVIEW_REFUSED') {
+        const [run] = await query('SELECT snapshot FROM heimdall.runs WHERE run_id = $1', [job.run_id])
+        const snapshot = { ...run.snapshot, warnings: [...(run.snapshot.warnings || []), outcome.error] }
+        return void await query(
+          `UPDATE heimdall.runs SET status = 'AWAITING_REVIEW', phase = 'HUMAN_REVIEW', snapshot = $2 WHERE run_id = $1`,
+          [job.run_id, JSON.stringify(snapshot)])
+      }
+      if (outcome.type === 'REVIEW_RECORDED') {
+        const decision = job.payload
+        const [run] = await query('SELECT snapshot FROM heimdall.runs WHERE run_id = $1', [job.run_id])
+        const receipt = { disposition: decision.disposition, reason: decision.reason, bundle_digest: decision.bundle_digest,
+          reviewer_id: decision.reviewer_id, recorded_at: outcome.recorded_at, sandbox_activated: !!outcome.activated }
+        const snapshot = { ...run.snapshot, allowed_dispositions: [], receipt }
+        return void await query(
+          `UPDATE heimdall.runs SET status = 'COMPLETED', phase = 'DONE', finished_at = now(), snapshot = $2 WHERE run_id = $1`,
+          [job.run_id, JSON.stringify(snapshot)])
+      }
+    }),
+
+    // The single human checkpoint for a sandbox run (contract section 7). reviewerId never comes from the body.
+    decision: (runId, body, reviewerId) => transaction(async query => {
+      const [run] = await query('SELECT * FROM heimdall.runs WHERE run_id = $1 FOR UPDATE', [runId])
+      if (!run) throw notFound('Run unavailable. Return to Overview.')
+      const snap = run.snapshot || {}
+      if (run.status !== 'AWAITING_REVIEW' || snap.bundle_digest !== body.bundle_digest ||
+          !(snap.allowed_dispositions || []).includes(body.disposition))
+        throw conflict('REVIEW_CHANGED', 'This run has nothing to approve.')
+      const idempotencyKey = `${runId}:${reviewerId}:${body.bundle_digest.slice(0, 16)}`
+      const decision = { reviewer_id: reviewerId, bundle_digest: body.bundle_digest, disposition: body.disposition,
+        reason: body.reason, idempotency_key: idempotencyKey }
       await query(
-        `UPDATE heimdall.runs SET status = 'COMPLETED', phase = 'DONE', finished_at = now(), revision = $2, snapshot = $3, report = $4
-         WHERE run_id = $1`, [job.run_id, outcome.revision, JSON.stringify(outcome.snapshot), JSON.stringify(outcome.report)])
+        `INSERT INTO heimdall.decisions (idempotency_key, run_id, bundle_digest, reviewer_id, disposition, reason)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (run_id, bundle_digest) DO NOTHING`,
+        [idempotencyKey, runId, body.bundle_digest, reviewerId, body.disposition, body.reason])
+      await query(`UPDATE heimdall.runs SET status = 'RUNNING' WHERE run_id = $1`, [runId])
+      await query('INSERT INTO heimdall.jobs (job_id, run_id, kind, payload) VALUES ($1, $2, $3, $4)',
+        [`job-${randomUUID()}`, runId, 'RESUME', JSON.stringify(decision)])
+      return toSnapshot({ ...run, status: 'RUNNING' })
     })
   }
 }

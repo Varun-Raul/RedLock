@@ -5,7 +5,7 @@ Version 2.1.0, 19 December 2026. Final for folder and GitHub scans. To change it
 | Part | State |
 | --- | --- |
 | Folder and GitHub scans, sections 2 to 6 | Built in `api/` and `backend/heimdall/connector.py` |
-| Sandbox attack runs, section 7 | Proposal, not built |
+| Sandbox attack runs, section 7 | Built in `api/` and `backend/heimdall/connector.py`, 2026-12-19 |
 
 **Changes.** 2.1.0 adds `GET /api/v1/targets`, and describes the limits and error codes as built. The connector messages did not change, so it still sends `contract_version: "2.0.0"`.
 
@@ -239,9 +239,9 @@ When `inventory.python_files` is 0, the two Python-only checks are `SKIPPED` wit
 
 Reports list weaknesses in someone's code, so treat the database as confidential. Reject any POST whose `Origin` is not the dashboard's own address, and any request whose `Host` is not `localhost` or `127.0.0.1`.
 
-## 7. Sandbox attack runs: planned, not built
+## 7. Sandbox attack runs
 
-**This section is a proposal.** The build order and open questions are in [BACKEND_HANDOFF.md](BACKEND_HANDOFF.md). Agree on it before building, then remove this line.
+**Built 2026-12-19,** as proposed below. The remaining open items are in [BACKEND_HANDOFF.md](BACKEND_HANDOFF.md)'s "to decide together" section.
 
 The Red and Blue workflow already runs from the command line (`python -m heimdall workflow`). It uses the same `Run` and `Snapshot` as a scan, with the approval fields filled in. `docs/api-examples.json` shows the shape, and the dashboard already draws it. Its numbers are illustrative: the real workflow has 7 cases, not 6.
 
