@@ -2,6 +2,8 @@
 
 **The idea in one line:** Heimdall is a mystery shopper for AI.
 
+**What makes us different (USP):** Heimdall checks what an AI agent actually did, not what it said. Then it tests the fix, so attacks stop and honest customers are still served.
+
 Use the [slides](https://claude.ai/artifact/9jBUwLAiEwf4jmMCZ59XDm). Skip slides 3, 6 and 7; they are backups. For questions, see [PITCH_QA.md](PITCH_QA.md).
 
 | The shop | Heimdall |
@@ -28,7 +30,7 @@ Use the [slides](https://claude.ai/artifact/9jBUwLAiEwf4jmMCZ59XDm). Skip slides
 
 > How does a shop test a cashier? It sends a mystery shopper. Heimdall is the mystery shopper for AI.
 >
-> First, it tries to trick the bot. Then it checks the cash drawer, because the bot's own word is not proof. It suggests a rule, such as "refund only your own order." Then it tries every trick again, and checks that honest customers still get their refunds. Finally, a manager says yes or no.
+> First, it tries to trick the bot. Then it checks the cash drawer. We look at what the bot did, not what it said. It suggests a rule, such as "refund only your own order." Then it tries every trick again, and checks that honest customers still get their refunds. Finally, a manager says yes or no.
 
 **Slide 5. Proof** (20 s)
 
@@ -62,7 +64,7 @@ Use the [slides](https://claude.ai/artifact/9jBUwLAiEwf4jmMCZ59XDm). Skip slides
 
 **Slide 11. Value** (10 s)
 
-> So a company can launch its AI with proof, and a record of who approved it.
+> So a company can launch its AI with evidence, and a record of who approved it.
 
 **Slide 12. Close** (10 s)
 
@@ -74,8 +76,9 @@ Use the [slides](https://claude.ai/artifact/9jBUwLAiEwf4jmMCZ59XDm). Skip slides
 2. The bank chatbot is already scanned. The last ShopAssist run is approved, or a new one can't start.
 3. If the demo fails, show slides 6 and 7.
 
-## Be honest about these three
+## Be honest about these four
 
 - **Heimdall scanned the bank chatbot's code. It did not attack that bot.** Attacks only work on our practice shop today.
 - **The demo bot is scripted.** The 5 of 23 result on slide 5 used a live AI model, and the suggested rules were ready-made in both.
 - **The 13 weak spots are in our own test project.**
+- **Say "we check" or "we show evidence", not "we prove".** We only speak for the attacks we tried. Don't say nobody else does this; say it is our focus.

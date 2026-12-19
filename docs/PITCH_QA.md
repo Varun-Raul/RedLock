@@ -28,8 +28,14 @@ We compare the order and refund records before and after. Ordinary code makes th
 **How is this different from guardrails such as chat filters?**
 They check text. We check the action and the result. They work well together.
 
+**How is it different from Anthropic's Rattle?**
+[Rattle](https://github.com/anthropics/rattle) is a programming language that uses maths to prove code is correct. It is a research preview. But correct code can still include a bot that gets tricked by words. We test that part, so the two solve different problems.
+
+**Why not use Claude Security?**
+It scans code for weaknesses, checks its findings and suggests fixes. Our code scan overlaps with it and is not our main point. Our main point is testing what a running bot does, then testing the fix.
+
 **How is it different from PyRIT, Garak or Promptfoo?**
-Those tools are strong at generating attacks, and we have an optional PyRIT connection. Our focus is the next part: confirm the effect in the records, propose a rule, prove it doesn't block normal requests, and record a decision.
+Those tools are strong at generating attacks, and we have an optional PyRIT connection. Our focus is the next part: confirm the effect in the records, propose a rule, check that it doesn't block normal requests, and record a decision.
 
 **Isn't 12 of 13 measured on your own test project?**
 Yes, and the slide says so. It protects us from breaking something that worked. It does not predict accuracy on other code. The one we missed is a path traversal.
@@ -66,13 +72,13 @@ Code scanning does: more than 4,600 files in about 5 minutes on a laptop. Attack
 A test environment, a list of the actions the agent can take, the rules for each action, and read access to the records. Every new agent needs a connector.
 
 **Will five attack types be enough?**
-No. They prove the method. Each customer adds cases for their own actions and rules.
+No. They show that the method works. Each customer adds cases for their own actions and rules.
 
 **Who pays, and how much?**
 Companies whose agents touch money or personal data. We expect to charge per agent tested. That is an assumption we still have to check with customers.
 
 **Who are your competitors, and why would you win?**
-Security testing tools for AI and chat filters. Our difference is proof: the same attack before and after, plus normal requests, plus a recorded decision.
+Security testing tools for AI, such as F5 AI Red Team, and chat filters. Some of them also attack, suggest protection rules and show before and after results. Our focus is what the agent actually did: we read the records with ordinary code, test normal requests as well, and tie one person's decision to that evidence.
 
 **What is not finished?**
 Real sign-in, hosting, connections to customers' agents, and a live model in the dashboard. Say this plainly. It makes the rest more believable.
@@ -96,6 +102,6 @@ Real sign-in, hosting, connections to customers' agents, and a live model in the
 
 1. Plug in the charger and turn off sleep and notifications.
 2. Start Docker, the API and the worker. Open http://localhost:3000.
-3. Run ShopAssist once and approve it. Open the saved large scan.
+3. Run ShopAssist once and approve it. Then select the saved bank chatbot scan.
 4. Click through all slides once. Export a PDF as a backup.
 5. Decide who speaks, who clicks, and who answers technical questions.
