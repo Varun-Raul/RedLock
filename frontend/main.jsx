@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { tabs, screens, introFor, busy, route, Repositories } from './Screens'
+import { tabs, screens, introFor, busy, route, Repositories, Running } from './Screens'
 import { api } from './api'
 import Login from './Login'
 import './style.css'
@@ -106,8 +106,8 @@ function App({ logout }) {
 
   const connected = Boolean(window.heimdallRequest)
   const stale = !state || (id && page !== 'policies' && run?.run_id !== id)
-  const incomplete = data?.warnings.filter(w => /incomplete|Waiting for/.test(w)) ?? []
-  const notes = data?.warnings.filter(w => !incomplete.includes(w)) ?? []
+  const incomplete = data?.warnings.filter(w => /incomplete|^Showing the/.test(w)) ?? []
+  const notes = data?.warnings.filter(w => !incomplete.includes(w) && !w.startsWith('Waiting for the scanner')) ?? []
 
   return <div className="shell">
     <aside className="sidebar">
@@ -131,11 +131,12 @@ function App({ logout }) {
           <button disabled={submitting}>Use this</button>
         </form>}
         <button className="primary" id="start" disabled={!target || submitting || busy(run)} onClick={start}>
-          {busy(run) ? 'Running…' : 'Run verification'}
+          {submitting || busy(run) ? <><i className="spinner" aria-hidden="true"/>{busy(run) ? 'Running…' : 'Please wait…'}</> : 'Run verification'}
         </button>
       </header>
       {!connected && <p className="notice">Sample data. The numbers are illustrative.</p>}
       {error && <div role="alert" className="notice row" data-tone="bad">{error}<button onClick={reload}>Try again</button></div>}
+      {busy(run) && <Running key={run.run_id} run={run} name={target.name}/>}
       <section className="screen">
         <div><h1>{tabs[page]}</h1>{introFor(page) && <p>{introFor(page)}</p>}</div>
         {page !== 'policies' && !stale && incomplete.map(w => <p className="notice" data-tone="warn" key={w}>{w}</p>)}

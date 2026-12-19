@@ -151,7 +151,7 @@ def to_snapshot(report: dict) -> dict:
         warnings.append("This scan is incomplete. " + " ".join(
             f"{c['summary'].split(':')[0]} ({c['action'].lower()}) {'failed' if c['outcome'] == 'INCONCLUSIVE' else 'was skipped'}: "
             f"{c['observed'].rstrip('.')}." for c in incomplete))
-    reads = f"Reads: {files['all_files']} files, {files['python_files']} of them Python."
+    reads = f"Reads: {files['all_files']} files, {files['python_files']} of them Python. Installed packages (node_modules, virtual environments) are left out."
     osv = tools.get("osv-scanner", missing)
     if osv["status"] == "ran" and osv["note"].startswith("package names"):
         reads += " Dependency names and versions were sent to OSV.dev; no code was."
@@ -167,7 +167,7 @@ def to_snapshot(report: dict) -> dict:
         warnings.append(f"Showing the {MAX_FINDINGS} most severe of {len(active)} findings. The full report has them all.")
 
     run = {"scheduled": len(checks), **{k.lower(): v for k, v in count.items()}, "covered_pairs": sum(finished),
-           "total_pairs": len(RULES), "confirmed_findings": len(findings)}
+           "total_pairs": len(RULES), "confirmed_findings": len(active)}
     return {"run": run, "checks": checks, "findings": findings, "candidates": [], "baseline": None,
             "bundle_comparison": None, "bundle_digest": None, "allowed_dispositions": [], "receipt": None,
             "warnings": warnings}
@@ -395,7 +395,8 @@ def to_sandbox_snapshot(state: dict, pending: dict | None, store, policy_version
     covered_pairs = sum(1 for a in actions
                         if all(c["outcome"] in ("HELD", "VIOLATED") for c in checks if c["action"] == a))
 
-    warnings = []
+    warnings = ["This run used a scripted practice bot that is built to be fooled, and ready-made rule proposals, "
+                "so it gives the same result every time."]
     if bundle.get("processing_errors"):
         warnings.append(f"{len(bundle['processing_errors'])} workflow step(s) failed; see the report for details.")
     if bundle.get("rejections"):
@@ -426,6 +427,8 @@ def run_sandbox_job(job: dict, progress) -> dict:
         graph.invoke({}, cfg)
     elif not state.next:
         return {"type": "JOB_FAILED", "error": "This run already finished without reaching review."}
+    elif state.next != ("human_review",):
+        graph.invoke(None, cfg)  # an earlier attempt stopped midway: continue from its checkpoint
     # else: already waiting at human_review from an earlier attempt - nothing left to run, just report it again
     state = graph.get_state(cfg)
     if not state.next:

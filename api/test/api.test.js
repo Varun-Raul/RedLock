@@ -85,14 +85,14 @@ test('starting twice creates one run', async () => {
 })
 
 test('every repository is listed with its number of runs', async () => {
-  assert.deepEqual((await call('GET', '/api/v1/targets')).body, [])
+  assert.deepEqual((await call('GET', '/api/v1/targets')).body.map(t => t.name), ['ShopAssist'])
   const app = (await choose()).body
   await start(app)
   const job = (await claim()).body
   await worker(`/jobs/${job.job_id}/finish`, { lease_token: job.lease_token, outcome: finished })
   const second = (await start(app, 'key-2')).body
   const other = (await choose('other')).body
-  const { body: [newest, used] } = await call('GET', '/api/v1/targets')
+  const [newest, used] = (await call('GET', '/api/v1/targets')).body.filter(t => t.environment !== 'SANDBOX')
   assert.deepEqual(Object.keys(used).sort(), Object.keys(sample.Targets[0]).sort())
   assert.deepEqual(Object.keys(used.last_run).sort(), Object.keys(sample.Targets[0].last_run).sort())
   assert.deepEqual(newest, { target_id: other.target_id, name: 'other', environment: 'LOCAL', source: other.source,

@@ -15,7 +15,7 @@ from ..contracts import CodeFinding, LineRange, utcnow
 from ..llm import GuardedLLM, StructuredModel
 from ..privacy import AuditLog, PrivacyGate, redact
 from .scanners import (
-    RawHit, Target, ToolRun, inventory, open_target, run_ai_rules, run_bandit, run_builtin_secrets, run_gitleaks,
+    INSTALLED_DIRS, RawHit, Target, ToolRun, inventory, open_target, run_ai_rules, run_bandit, run_builtin_secrets, run_gitleaks,
     run_osv, run_semgrep,
 )
 from .baseline import (
@@ -145,6 +145,9 @@ def scan(target_spec: str, *, triage_model: StructuredModel | None = None, triag
                 tool, found = runner(target.root)
             except Exception as exc:  # one broken scanner must not abort the scan or look like a clean result
                 tool, found = ToolRun(name, "failed", note=f"crashed: {type(exc).__name__}: {str(exc)[:160]}"), []
+            found = [h for h in found if not INSTALLED_DIRS & set(h.file_path.split("/")[:-1])]
+            if tool.status == "ran":
+                tool.hits = len(found)
             tool_runs.append(tool)
             hits += found
         # Scanner messages can quote the matched value (bandit B105 does): mask before anything is stored.

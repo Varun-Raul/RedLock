@@ -561,3 +561,13 @@ def test_semgrep_and_gitleaks_parsers(tmp_path):
               "Description": "OpenAI API Key", "Secret": "REDACTED"}]
     g = parse_gitleaks(leaks, tmp_path, strip_prefix="/repo/")[0]
     assert (g.file_path, g.line, g.cwe) == ("agent.py", 6, "CWE-798") and g.secret_value is None
+
+
+def test_installed_packages_are_left_out_at_any_depth_but_own_code_is_not(tmp_path):
+    root = tmp_path / "build" / "app"  # a parent called "build" must not hide the whole project
+    for folder in ("service", "service/.venv/lib/site-packages/pkg", ".venv/lib", "node_modules/x"):
+        (root / folder).mkdir(parents=True, exist_ok=True)
+        (root / folder / "code.py").write_text("def f(x):\n    return eval(x)\n", encoding="utf-8")
+    result = scan(str(root), tools=["bandit"])
+    assert {f.file_path for f in result.findings} == {"service/code.py"}
+    assert [t.hits for t in result.tools] == [1]

@@ -153,7 +153,7 @@ export function createStore(db) {
         })
       } catch (error) {
         if (error.code === '23505' && error.constraint === 'one_active_run')
-          throw conflict('RUN_ACTIVE', 'A scan or attack run of this target is already running.')
+          throw conflict('RUN_ACTIVE', 'The last run is still going or waiting for a decision.')
         throw error
       }
     },

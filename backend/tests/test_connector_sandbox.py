@@ -62,3 +62,16 @@ def test_resume_review_is_refused_for_a_stale_digest():
 def test_sandbox_rejects_any_target_but_the_built_in_one():
     out = connector.run_job(_run_job(location="some-customers-prod-bot"), lambda *e: None)
     assert out == {"type": "JOB_FAILED", "error": "This connector only runs the built-in 'shopassist' sandbox."}
+
+
+def test_an_attack_run_stopped_midway_continues_from_its_checkpoint():
+    def killed(phase, *_):
+        if phase == "RECHECK":
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        connector.run_job(_run_job(), killed)
+    phases = []
+    out = connector.run_job(_run_job(), lambda phase, *_: phases.append(phase))
+    assert out["type"] == "ATTACKS_FINISHED" and "APPROVE" in out["snapshot"]["allowed_dispositions"]
+    assert "RED_BASELINE" not in phases  # the attacks were not repeated

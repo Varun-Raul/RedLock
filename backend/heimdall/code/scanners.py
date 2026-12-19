@@ -13,6 +13,7 @@ upload code (metrics off). A tool that is unavailable is skipped and recorded, n
 from __future__ import annotations
 
 import functools
+import glob
 import json
 import os
 import re
@@ -26,6 +27,7 @@ from pathlib import Path
 from ..privacy.gate import DENY_DIRS, REDACTION_RULES
 from .ai_rules import scan_source
 
+INSTALLED_DIRS = {"node_modules", ".venv", "venv"}  # other people's code; OSV checks it through the manifests
 SKIP_DIRS = DENY_DIRS | {"site-packages", "dist", "build", ".tox", ".mypy_cache", ".pytest_cache", "graphify-out"}
 MAX_FILE_BYTES = 1_000_000
 SECRET_RULES = {"private_key", "aws_key", "openai_key", "github_token", "slack_token", "jwt", "conn_string",
@@ -241,7 +243,8 @@ def run_bandit(root: Path) -> tuple[ToolRun, list[RawHit]]:
     # B101 asserts and B401-B415 "import X" notices are informational; misuse is reported at the call site.
     skips = ",".join(["B101"] + [f"B4{n:02d}" for n in range(1, 16)])
     cmd = [sys.executable, "-m", "bandit", "-r", str(root), "-f", "json", "-q", "-s", skips,
-           "-x", ",".join(str(root / d) for d in sorted(SKIP_DIRS))]
+           # at any depth, but anchored to the root: the scanned folder may itself sit in a folder called "build"
+           "-x", ",".join(f"{glob.escape(str(root))}{depth}/{d}/*" for d in sorted(SKIP_DIRS) for depth in ("", "/*"))]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         data = json.loads(out.stdout or "{}")

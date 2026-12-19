@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 export const tabs = {
   overview: 'Overview', policies: 'Rules', runs: 'Checks', findings: 'Findings', remediation: 'Fix and approve'
@@ -75,10 +75,28 @@ function summary(data) {
   if (!findings.length) return [incomplete ? 'No problems found so far' : 'No problems found', (scan ? 'The scanners' : 'The checks') + ' found nothing to report.' + note, 'runs', 'See the checks', incomplete ? 'warn' : 'good']
   if (scan) {
     const urgent = findings.filter(f => ['CRITICAL', 'HIGH'].includes(f.severity)).length
-    return [plural(findings.length, 'possible issue') + ' found', (urgent ? `${urgent} critical or high. Start with those.` : 'None are critical or high.') + note, 'findings', 'Review findings', urgent ? 'bad' : 'warn']
+    return [plural(run.confirmed_findings, 'possible issue') + ' found', (urgent ? `${urgent} critical or high. Start with those.` : 'None are critical or high.') + note, 'findings', 'Review findings', urgent ? 'bad' : 'warn']
   }
   return [plural(findings.length, 'confirmed problem'), (candidates.length ? `${plural(candidates.length, 'rule')} proposed and tested. Your decision is needed.` : 'No rule could be proposed.') + note,
     candidates.length ? 'remediation' : 'findings', candidates.length ? 'Review the fix' : 'See the evidence', 'bad']
+}
+
+export function Running({ run, name }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.floor((now - Date.parse(run.created_at)) / 1000))
+  const queued = run.status === 'QUEUED'
+  const step = queued ? 'Waiting to start' : steps[run.phase] ?? 'Working'
+  return <div className="running">
+    <i className="spinner" aria-hidden="true"/>
+    <div><strong role="status">Verifying {name}: {step.toLowerCase()}</strong>
+      <small>{queued && seconds > 10 ? 'Still waiting. Is the scanner running? Start it with: python -m heimdall worker' :
+        isScan(run) ? 'Large projects can take a few minutes. You can keep using this page.' : 'This usually takes a few seconds.'}</small></div>
+    <span>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+  </div>
 }
 
 // The order of the work, so a first-time viewer sees how the screens fit together.
@@ -88,7 +106,7 @@ function Journey({ data, target }) {
   const items = [
     ['policies', 'Rules', target.permissions.length, 'what is allowed'],
     ['runs', 'Checks', run.scheduled, isScan(run) ? 'scanners' : 'attacks and normal requests'],
-    ['findings', 'Findings', waiting ? '…' : findings.length, isScan(run) ? 'possible issues' : 'proven problems']
+    ['findings', 'Findings', waiting ? '…' : run.confirmed_findings, isScan(run) ? 'possible issues' : 'proven problems']
   ]
   if (!isScan(run)) items.push(
     ['remediation', 'Fix', waiting ? '…' : candidates.length, 'proposed rules'],
