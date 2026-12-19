@@ -328,6 +328,38 @@ def test_failed_docker_tool_is_reported_failed_not_clean(tmp_path, monkeypatch):
     assert scanners.run_semgrep(tmp_path)[0].status == "ran"
 
 
+def test_mac_temp_folders_are_placed_where_colima_can_see_them(tmp_path, monkeypatch):
+    from heimdall.code import scanners
+    home = tmp_path / "home"
+    (home / "tmp").mkdir(parents=True)
+    monkeypatch.setattr(scanners.Path, "home", lambda: home)
+    monkeypatch.setattr(scanners.sys, "platform", "darwin")
+    monkeypatch.setattr(scanners.tempfile, "gettempdir", lambda: str(tmp_path / "var"))
+    assert Path(scanners.scratch_dir()) == home / ".cache" / "heimdall"
+    assert (home / ".cache" / "heimdall").is_dir()
+    monkeypatch.setattr(scanners.tempfile, "gettempdir", lambda: str(home / "tmp"))
+    assert scanners.scratch_dir() is None  # a TMPDIR under home is respected
+    monkeypatch.setattr(scanners.sys, "platform", "linux")
+    monkeypatch.setattr(scanners.tempfile, "gettempdir", lambda: "/tmp")
+    assert scanners.scratch_dir() is None
+
+
+def test_docker_mounts_fail_instead_of_creating_an_empty_folder(tmp_path, monkeypatch):
+    import csv
+
+    from heimdall.code import scanners
+    monkeypatch.setattr(scanners.shutil, "which", lambda name: None)
+    monkeypatch.setattr(scanners, "docker_status", lambda: ("docker", "ok"))
+    root = tmp_path / "a,b"
+    cmd, via = scanners._runner("semgrep", "img", root, "/src")
+    assert via == "docker" and "-v" not in cmd
+    fields = next(csv.reader([cmd[cmd.index("--mount") + 1]]))
+    assert fields == ["type=bind", f"src={root}", "dst=/src", "readonly"]
+    err = "docker: Error response from daemon: invalid mount config: bind source path does not exist: /x\n\nRun 'docker run --help'"
+    tool = scanners._tool_failed("semgrep", "docker", scanners.subprocess.CompletedProcess([], 125, "", err))
+    assert tool.status == "failed" and "cannot see this folder" in tool.note
+
+
 def test_triage_cannot_raise_score_above_cwe_worst_case():
     from heimdall.code.triage import apply_triage
     from heimdall.contracts import CodeFinding, LineRange

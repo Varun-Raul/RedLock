@@ -75,13 +75,31 @@ class Target:
             self._tmp.cleanup()
 
 
-def open_target(target: str) -> Target:
+def scratch_dir() -> str | None:
+    """Parent for temp folders that Docker tools must see; None means the system default.
+
+    macOS puts temp files in /var/folders, which Colima does not share with its VM (only the home folder is).
+    """
+    if sys.platform != "darwin" or Path(tempfile.gettempdir()).resolve().is_relative_to(Path.home().resolve()):
+        return None
+    path = Path.home() / ".cache" / "heimdall"
+    path.mkdir(parents=True, exist_ok=True)
+    return str(path)
+
+
+# Git without the user's settings, saved sign-in or prompts: a private repo fails instead of using someone's account.
+ANONYMOUS_GIT = {"HOME": "/nonexistent", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                 "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": ""}
+
+
+def open_target(target: str, anonymous: bool = False) -> Target:
     """A local directory, or a git URL cloned shallowly into a temp dir (hooks never run on clone)."""
     if _URL.match(target):
-        tmp = tempfile.TemporaryDirectory(prefix="heimdall-scan-")
+        tmp = tempfile.TemporaryDirectory(prefix="heimdall-scan-", dir=scratch_dir())
         dest = Path(tmp.name) / "repo"
         subprocess.run(["git", "clone", "--depth", "1", "--no-tags", "--quiet", target, str(dest)],
-                       check=True, timeout=300, capture_output=True)
+                       check=True, timeout=300, capture_output=True,
+                       env={**os.environ, **ANONYMOUS_GIT} if anonymous else None)
         return Target(dest, target, _git_head(dest), tmp)
     root = Path(target).resolve()
     if not root.is_dir():
@@ -163,6 +181,23 @@ def docker_status() -> tuple[str | None, str]:
     return binary, f"Docker engine {out.stdout.strip()}"
 
 
+SCAN_LABEL = f"heimdall-scan={os.getpid()}"
+
+
+def stop_containers() -> None:
+    """Stop scanner containers of this process that outlived their timeout."""
+    docker = docker_binary()
+    if docker is None:
+        return
+    try:
+        ids = subprocess.run([docker, "ps", "-q", "--filter", f"label={SCAN_LABEL}"], timeout=30,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.split()
+        if ids:
+            subprocess.run([docker, "kill", *ids], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def tool_env() -> dict[str, str]:
     """Environment for tool subprocesses: Docker's own folder on PATH so its credential helper resolves."""
     env = dict(os.environ)
@@ -174,7 +209,17 @@ def tool_env() -> dict[str, str]:
 
 def _tool_failed(name: str, via: str, out: subprocess.CompletedProcess) -> ToolRun:
     err = (out.stderr or out.stdout or "").strip().splitlines()
+    if via == "docker" and any("bind source path does not exist" in line for line in err):
+        return ToolRun(name, "failed", via, "Docker cannot see this folder: share it with the Docker VM or move it "
+                                            "under your home folder")
     return ToolRun(name, "failed", via, f"exit {out.returncode}: {(err[-1] if err else 'no output')[:180]}")
+
+
+def _bind(source: str | Path, target: str, readonly: bool = False) -> list[str]:
+    """Bind mount that errors when Docker cannot see the source. `-v` would silently mount an empty folder,
+    making an unscanned target look clean. The field is CSV-quoted because paths may contain commas."""
+    src = f"src={source}".replace('"', '""')
+    return ["--mount", f'type=bind,"{src}",dst={target}' + (",readonly" if readonly else "")]
 
 
 def _runner(binary: str, image: str, mount: Path, mount_at: str) -> tuple[list[str], str] | str:
@@ -183,7 +228,7 @@ def _runner(binary: str, image: str, mount: Path, mount_at: str) -> tuple[list[s
         return [binary], "local"
     docker, reason = docker_status()
     if docker:
-        return [docker, "run", "--rm", "-v", f"{mount}:{mount_at}:ro", image], "docker"
+        return [docker, "run", "--rm", "--label", SCAN_LABEL, *_bind(mount, mount_at, readonly=True), image], "docker"
     return f"no local {binary}; {reason}"
 
 
@@ -265,11 +310,11 @@ def run_gitleaks(root: Path) -> tuple[ToolRun, list[RawHit]]:
     if isinstance(runner, str):
         return ToolRun("gitleaks", "skipped", note=runner), []
     base, via = runner
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=scratch_dir()) as tmp:
         local_report = Path(tmp) / "gitleaks.json"
         if via == "docker":  # the report goes to a writable mount; /dev/stdout stays empty in the container
             image = base.pop()
-            base += ["-v", f"{tmp}:/out", image]
+            base += [*_bind(tmp, "/out"), image]
             source, report = "/repo", "/out/gitleaks.json"
         else:
             source, report = str(root), str(local_report)

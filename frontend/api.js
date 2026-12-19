@@ -4,7 +4,7 @@ function httpClient(request) {
   async function call(path, data, key) {
     const options = data ? {
       method: 'POST',
-      headers: {'Content-Type':'application/json','Idempotency-Key':key},
+      headers: {'Content-Type':'application/json',...(key && {'Idempotency-Key':key})},
       body: JSON.stringify(data)
     } : {}
     const response = await request('/api/v1' + path, options)
@@ -14,6 +14,8 @@ function httpClient(request) {
   }
   return {
     target: () => call('/target'),
+    targets: () => call('/targets'),
+    choose: source => call('/target',source),
     history: () => call('/runs'),
     start: (data,key) => call('/runs',data,key),
     snapshot: id => call('/runs/' + encodeURIComponent(id)),
@@ -21,6 +23,7 @@ function httpClient(request) {
   }
 }
 
+const busyStates = ['QUEUED','RUNNING']
 function mockClient() {
   const storage = 'heimdall.demo.v1'
   const records = JSON.parse(localStorage.getItem(storage) || 'null') || [example.Snapshot]
@@ -44,6 +47,12 @@ function mockClient() {
   }
   return {
     target: async () => example.Target,
+    async targets() {
+      const runs = records.map(item => snapshot(item.run.run_id).run)
+      const {target_id,name,environment} = example.Target
+      return [{target_id,name,environment,source:null,selected:true,runs:runs.length,
+        last_run:{...runs[0],confirmed_findings:busyStates.includes(runs[0].status) ? null : runs[0].confirmed_findings}}]
+    },
     history: async () => records.slice(0,20).map(item => snapshot(item.run.run_id).run),
     snapshot: async id => snapshot(id),
     async start(input,key) {

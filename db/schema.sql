@@ -1,3 +1,4 @@
+-- Older draft, for reference only. The tables in use are in api/src/db/schema.sql.
 -- Heimdall control database, PostgreSQL 16. Owned and written by the Node API only.
 -- The Python worker never connects here: it keeps its own SQLite files (checkpoints, evidence) in runs/.
 -- Text + CHECK is used instead of enum types so values can change in one migration during the POC.

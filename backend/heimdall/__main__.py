@@ -3,6 +3,7 @@
   python -m heimdall                    offline demo with the deterministic assistant
   python -m heimdall red                Red baseline table only
   python -m heimdall scan TARGET        code vulnerability scan of a folder or git URL (see --help)
+  python -m heimdall worker             run scans requested through the Node API in api/
   python -m heimdall bench              benchmark scorecard on bench/seeded_repo vs bandit alone
   python -m heimdall vapt [options]     dynamic VAPT technique catalog against the sandbox (--policies blue)
   python -m heimdall workflow ...       LangGraph run with one human review step (start | status | review)
@@ -24,6 +25,10 @@ if args[:1] == ["workflow"]:
     from .workflow.cli import main as workflow_main
 
     workflow_main(args[1:])
+elif args[:1] == ["worker"]:
+    from .connector import main as connector_main
+
+    connector_main(args[1:])
 elif args[:1] == ["scan"]:
     p = argparse.ArgumentParser(prog="python -m heimdall scan",
                                 description="Scan a local folder or git URL; writes report.json/.sarif/.md")

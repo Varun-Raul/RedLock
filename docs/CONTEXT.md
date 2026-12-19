@@ -1,12 +1,15 @@
 # Heimdall · shared project context
 
-## Current priority · 18 December 2026
+## Current status · 19 December 2026
 
-Backend first. Read [the three-source summary](RED_BLUE_ARCHITECTURE.md) and [Claude handoff](../CLAUDE.md). The proposed first slice uses a synthetic ShopAssist fixture, Red baseline evidence, Blue policy suggestions, deterministic rechecks and one final LangGraph human checkpoint. LangChain supplies structured model calls. The earlier WelHire dashboard remains a separate demonstration. Backend implementation is pending. Next owner is the backend team, starting with fixture contracts and state checks.
+| Part | State |
+| --- | --- |
+| Code scan: command line, reports, dashboard through `api/` and the connector | Works. Run on a Mac; the website has not been run on Windows |
+| Red and Blue attack flow with one human decision (LangGraph) | Works from the command line on the ShopAssist sandbox |
+| Attack results and approval in the dashboard | **Sample data only.** Next task, see [the backend handoff](BACKEND_HANDOFF.md) |
+| Attacking a customer's own bot | Not built. Scope checks exist in `heimdall/engagement.py` |
 
-**Backend status · 2026-12-18 (AI/ML owner).** Built in `backend/heimdall/`: contracts, privacy gate + hash-chained audit + `GuardedLLM`, ShopAssist fixture and gateway, Red agent, independent evidence validator, Blue agent (allowlisted templates, bounded retry) and paired recheck. `python -m heimdall` runs the whole flow offline with a stub Blue model. Measured on the fixture with the deterministic assistant and stub Blue (not a live LLM): baseline 4/4 restricted cases confirmed, 2/2 permitted passed; each stub candidate 0/1 disallowed with 2/2 permitted; combined bundle 0/4 disallowed, 2/2 permitted, 0 skipped, 0 inconclusive. 38 tests passing. Not yet built: LangGraph wiring with checkpoint and the single human interrupt, report export (JSON/Markdown/PDF), live OpenAI run, hybrid code track. Next owner: AI/ML.
-
-Updated 2026-12-18 · RedLock repository · design prototype + backend Red/validator/Blue
+Next owner: backend, then a check on the Windows demo laptop. Read [the contract](CONTRACT.md) before changing messages and [the three-source summary](RED_BLUE_ARCHITECTURE.md) for the original design. The WelHire release review below is a separate, earlier demonstration.
 
 Read this first when resuming work. Update this document in the same change as any material design, implementation, benchmark or scope change. Keep the newest state above the decision log. Preserve the distinction between a proposal, a simulation and a measured result.
 
@@ -16,10 +19,10 @@ For the hackathon, test whether a release owner can review a smaller evidence-ba
 
 The original README describes agent-action controls. The two earlier sprint designs describe code triage with different providers and storage. Keep those as source material. This design proposes three assessment roles, independent evidence validation, challenge, impact summary, remediation guidance, regression verification and one final human decision. No provider has been selected. A local runner with a shared model budget is the working assumption.
 
-## Current state
+## WelHire design prototype
 
 - [User flow](USER_FLOW.md) and [design source](../design/design.js) define the walkthrough. All displayed results are illustrative. Figma uses native shapes and text. Browser interactions are local.
-- No assessment backend, release trigger, persistent decision log or ticket integration exists. The prototype consumes no real repository or customer evidence.
+- The prototype has no release trigger, persistent decision log or ticket integration, and is not connected to the Heimdall backend. It consumes no real repository or customer evidence.
 - The existing WelHire RCA agent is an external reference for fingerprinting and ticket recurrence. Keep incident fingerprints separate from release policy baselines.
 
 ## KPI contract
@@ -55,6 +58,12 @@ As application code lands, regenerate the graph for each revision in its own che
 
 ## Decisions and handoff
 
+- 2026-12-19 — Reworked the dashboard for clarity at the user's request: light, plain layout; globe, icons and animation removed; one-sentence result with a next step; scans say "possible issues", attack runs "confirmed problems"; rules shown as sentences. Key numbers: for attack runs, attacks that worked before and after, normal requests still working, and rules fully checked; for scans, critical, high, scanners finished and rules fully checked. Review time saved and validation precision are not shown because they have not been measured. Same API calls and data. Checked in a browser with live scan data and sample data, including approval and phone width. Re-ran the benchmark: 12 of 13 planted weaknesses (Bandit alone 7), precision 80%. Live run on the Mac, Qwen2.5 7B, one run: 5 of 23 restricted attempts succeeded before, 0 of 23 after, 4 of 4 permitted requests passed; Blue was the stub.
+- 2026-12-19 — Reviewed the docs against the code. [BACKEND_HANDOFF.md](BACKEND_HANDOFF.md) is rewritten: what works, three tasks with acceptance points, pitfalls and open questions. [CONTRACT.md](CONTRACT.md) describes scans as built and has a **proposed** section 7 for sandbox attack runs, which the team still has to agree on. `sample-scan-report.json` gained `Targets`. [Heimdall_SETUP.md](Heimdall_SETUP.md) gained the website and Mac sections. Next owner: backend.
+- 2026-12-19 — Built the Node API (`api/`, see [its README](../api/README.md)) and the Python connector (`python -m heimdall worker`, `backend/heimdall/connector.py`) to CONTRACT.md 2.0.0. Decisions: plain JavaScript with Fastify; embedded PostgreSQL (PGlite) by default and `DATABASE_URL` for a server, same SQL; the worker token is generated in `api/.data/`; `scan()` gained `anonymous` and `on_progress`; each job stops its leftover scanner containers.
+  - Verified on the M4 Mac: 180 backend tests (2 skipped) and 10 API tests. In the real dashboard, the seeded repo gave 15 findings, as in the sample. vulpy from GitHub gave 63. With Docker off, three checks were skipped with a warning. A connector killed mid-scan was finished once by the next. On PostgreSQL 17, simultaneous starts and claims gave one run and one job. The seeded secret was absent from snapshots and the API log.
+  - Added on request: a Repositories table on Overview (runs, last run, status, findings; click to switch) and the input box next to Run verification, backed by `GET /api/v1/targets` (contract 2.1.0). Checked in the browser from an empty database, in sample-data mode and at phone width; 11 API tests.
+  - Not built: sandbox attack runs (so no Red/Blue approval in connected mode), the "possible issues" wording. Not tested: Windows, a real private repo, AI triage through the connector. From contract section 9, the 20 s Docker wait, Semgrep speed and OSV `--no-resolve` are still open. A connector killed with `kill -9` leaves its temporary clone in `~/.cache/heimdall`. Next owner: backend.
 - 2026-12-19 — Final POC contract in [CONTRACT.md](CONTRACT.md), with `sample-scan-report.json` converted from a real scan of `bench/seeded_repo`. Input is a local folder or a public GitHub repo. It keeps the dashboard's existing calls and adds one, `POST /api/v1/target`. Checked by serving the sample to the unmodified dashboard build. Confirmed: say "possible issues" instead of "confirmed violations", one text field for the folder or repo, and no login in connected mode while everything runs on one computer. Nothing is built; `contracts/openapi.yaml` and `db/` still hold the older draft.
 - 2026-12-19 — `frontend/` is now the team's own React dashboard with login, copied unchanged from its working folder; its missing `docs/api-examples.json` was recovered from its built bundle (rebuilding gives a byte-identical bundle). It replaces the two frontends committed earlier the same day. All data is mocked and illustrative, and the login is a demo check in the browser, not real security. Product input is a local repo folder that gets analysed; the PDF is an early reference for the kind of data stored. The dashboard expects `/api/v1/target` and `/api/v1/runs…`, which differ from `contracts/openapi.yaml`, and neither covers repo scans, so the contract, database and handoff from the entry below are on hold until revised.
 - 2026-12-19 — Contract, control database and React UI for connecting React, Node and the Python worker; see [the backend handoff](BACKEND_HANDOFF.md). Decisions: `contracts/openapi.yaml` is the single contract; Node alone owns PostgreSQL; the worker pulls leased jobs over HTTP and keeps its SQLite checkpoints; no Redis in the POC; one decision per campaign bound to the bundle digest (replaces the PDF's per-suggestion approval). Added `db/` (schema, seed, queries), `frontend/` (React + Vite, typed from the contract, mock mode on recorded worker output; `design/` is unchanged), `backend/tests/test_wire_contract.py`. Fixed `backend/pyproject.toml`: `langgraph-checkpoint-sqlite` was missing, so a fresh install could not run the workflow. Verified: backend tests, 5 schema tests on PGlite, UI build and a mock campaign through approval in the browser. Sample figures (12/15 before, 0/15 after, 6/6 permitted) come from the scripted assistant and stub Blue, 3 repetitions. Not built: the Node API and the worker adapter. Not tested: the three parts together, concurrent claims, a PostgreSQL server. Next owner: backend.
@@ -78,6 +87,13 @@ As application code lands, regenerate the graph for each revision in its own che
 - 2026-12-18 — [Release Island](https://www.figma.com/design/D0j6iD5c7pRlvg1geRf1jV/Heimdall?node-id=2-2) adds a clickable map to the six review screens. Keyboard driving is browser-only. Figma created seven frames. Next owner is the design reviewer for interaction testing.
 
 - 2026-12-18 — Chose the failing release as the demo. Three assessment roles fit the time budget. Preserve one human checkpoint. Graphify supports code navigation.
+- 2026-12-19 — Ran docs/Heimdall_SETUP.md on an Apple M4 Mac (16 GB). Files: docs/CONTEXT.md, backend/heimdall/code/scanners.py, backend/tests/test_code_scan.py.
+  - Setup: Python 3.12 venv; Graphify 0.9.131 as a uv tool; a separate Colima profile (`colima start heimdall --cpu 2 --memory 4 --disk 30`); Ollama 0.40.24 run natively on the GPU with Qwen2.5-7B-Instruct Q4_K_M.
+  - Verified: 163 tests passed, 2 skipped (pyrit, pypdf missing). VAPT without policies: 4 of 5 techniques confirmed; with Blue policies: 1 of 5 (cross-user-read, MEDIUM, remains). The vulpy scan ran all six tools.
+  - Live run (`--reps 2 --variants 3`, one run, T=0.7): 616 s; RST-003 and RST-005 confirmed; bundle recheck 0/23 disallowed, 4/4 permitted. Blue was the stub model.
+  - Fixed: Colima shares only the home folder, so scans of cloned repos mounted an empty folder and Semgrep reported "ran, 0 findings". On macOS, clones and tool reports now go to `~/.cache/heimdall` unless `TMPDIR` is already under home. Docker mounts use `--mount`, so an unshared folder is reported as failed instead of clean. Verified: vulpy with the default `TMPDIR` gives Semgrep 18 and Gitleaks 1 (previously 0 and failed); 165 tests passed, 2 skipped.
+  - Known issue: Bandit returns 0 findings without an error when the target path contains a comma (its exclude list is comma-separated). Not fixed.
+  - Not verified: PyRIT, `docker compose run scan` (the Dockerfile installs an x64 Gitleaks on arm64), OpenAI triage, the frontend.
 - Next milestone — Replace the fixture constants with a versioned run record. Verify all four calculations and incomplete-run handling before integrating a real release pipeline.
 - Open question — Which team will supply an adjudicated baseline and manual review timings?
 

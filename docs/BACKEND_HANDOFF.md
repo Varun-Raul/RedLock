@@ -1,112 +1,106 @@
-# Backend handoff: connect React, Node and the Python worker
+# Backend handoff
 
-> **See [CONTRACT.md](CONTRACT.md) for the final contract.** It covers folder and GitHub scans and matches the dashboard. This page is the older draft: do not build from it. The product takes a local repo folder, analyses it and shows the results in the dashboard in `frontend/`. This contract and database cover only the sandbox attack workflow, not repo scans or that dashboard. They will be revised first. The dashboard already expects `GET /api/v1/target`, `GET /api/v1/runs`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}` and `POST /api/v1/runs/{id}/decision`, with the shapes in `docs/api-examples.json`. `contracts/openapi.yaml` uses different paths and names.
+19 December 2026. For whoever takes over the Node API and the Python connector.
 
-19 December 2026. For whoever builds the Node API and the worker adapter.
+**Where we are:** code scans work from the dashboard to the scanners and back. **What is next:** connect the sandbox attack flow, so the approval screen shows real results. That is the product's main selling point, and the dashboard shows only sample data for it today.
 
-**What to build:** a Node API in `api/`, and a `python -m heimdall worker` command that takes jobs from it. The contract, database schema, sample data and UI exist. The Node API and the adapter do not.
+[CONTRACT.md](CONTRACT.md) defines every message. [api/README.md](../api/README.md) explains how to run the API and which file to change for what.
 
 ```mermaid
 flowchart LR
-    UI[React UI] -->|/api/v1, session cookie| API[Node API]
-    API --> DB[(PostgreSQL)]
-    W[Python worker] -->|/internal/v1, worker token| API
-    W --> S[(SQLite in runs/)]
+    UI[Dashboard] -->|/api/v1| N[Node API]
+    N --> DB[(PostgreSQL)]
+    P[Python connector] -->|/internal/v1| N
+    P --> S[Code scan: works]
+    P -.-> A[Sandbox attacks: to connect]
 ```
 
-- Only Node touches PostgreSQL. Only the worker touches its checkpoint and evidence files in `runs/`.
-- The worker calls Node, never the other way round. It needs no open port and no database password.
-- Jobs wait in a PostgreSQL table, so the POC needs no Redis.
+## What works today
 
-## What is in the repo
-
-| Path | Use |
+| Part | Where |
 | --- | --- |
-| `contracts/openapi.yaml` | The contract. If code and contract disagree, change the contract first and tell the others. |
-| `contracts/examples/` | Real worker output for an approvable run, a run that cannot be approved, and a recorded decision |
-| `contracts/make_examples.py` | Creates those examples. Its `run_finished` function is the mapping the adapter needs. |
-| `db/schema.sql`, `db/seed.sql` | Tables, constraints, demo users and the ShopAssist target |
-| `db/queries.sql` | Claiming, leasing and deciding, where a locking mistake would hurt |
-| `frontend/` | The dashboard and login, on sample data from `docs/api-examples.json`. Run `npm install && npm run dev`. It does not call an API yet. |
+| Choose a folder or public GitHub repo, run it, see results and history | `frontend/`, `api/` |
+| Jobs with leases, retries, and recovery when the connector stops | `api/src/store.js` |
+| Scan, progress, and converting the report for the dashboard | `backend/heimdall/connector.py` |
+| Red and Blue attack flow with one human decision | `backend/heimdall/workflow/`, **command line only** |
+| Approval screen | `frontend/`, **sample data only** |
+
+## Start here
 
 ```bash
-cd backend && ../.venv/Scripts/python -m pytest -q    # includes the contract tests
-cd db && npm install && npm test                      # schema and queries, no database server needed
+cd api && npm install && npm test                        # 11 tests, no database server needed
+cd backend && ../.venv/bin/python -m pytest -q           # Windows: ..\.venv\Scripts\python
+cd backend && ../.venv/bin/python -m heimdall workflow start   # see the attack flow you will connect
 ```
 
-## One campaign, end to end
+## Task 1: show attack results in the dashboard
 
-| Step | Who | Campaign status |
-| --- | --- | --- |
-| `POST /api/v1/campaigns` stores the campaign and a `RUN_CAMPAIGN` job | UI, Node | QUEUED |
-| `POST /internal/v1/jobs/claim` | Worker | RUNNING |
-| `POST …/events` at least every 20 s | Worker | RUNNING |
-| `POST …/finish` with `RUN_FINISHED` | Worker | AWAITING_REVIEW |
-| `POST …/decision` stores the decision and a `RESUME_REVIEW` job | UI, Node | DECIDING |
-| `POST …/finish` with `REVIEW_RECORDED` | Worker | COMPLETED |
-| `POST …/finish` with `REVIEW_REFUSED` | Worker | back to AWAITING_REVIEW |
-| `POST …/finish` with `JOB_FAILED`, or three expired leases | Worker, Node | FAILED |
+The messages are proposed in contract section 7. Settle the open questions below first.
 
-## Node API
+**Node**
 
-Suggested: Fastify and `pg`, with types generated from the contract and requests validated against it.
+1. `src/sources/`: add a `SANDBOX` source that accepts only `shopassist`.
+2. `src/rules.js` and `src/store.js`: the roles, actions, rules, checks, `policy_version` and `mode` are fixed for code scans. Make them depend on the target. `startRun` also compares `policy_version` with that fixed value.
+3. `src/store.js`: `claim` always sends `SCAN_TARGET`. Send `RUN_ATTACKS` for the sandbox.
+4. `src/store.js`: `toSnapshot` returns stored results only for `COMPLETED`. Add `AWAITING_REVIEW`.
+5. `src/routes/worker.js`: accept the new outcome types and phases.
+6. `src/db/schema.sql`: allow the status `AWAITING_REVIEW`.
 
-1. Validate every request and reject unknown fields. Return the contract's `Error` shape for every failure.
-2. Take the reviewer from the session, never from the body. For the POC, a dev login that sets the cookie for a seeded user is enough.
-3. Store `bundle` and `bundle_digest` as received. Do not recompute the digest: it depends on Python's JSON formatting and will not match in JavaScript.
-4. Store the whole `finish` result in one transaction, starting with `lock_job_for_finish`. `finishRun` in `db/schema.test.mjs` shows the inserts.
-5. Run `expire_dead_jobs` before each claim.
-6. Keep `/internal/v1` off the public network, and compare the worker token in constant time.
+**Connector**
 
-## Worker adapter
-
-1. Build the graph as `workflow/cli.py` does. `assistant: OLLAMA` means `--live`. `blue`, `repetitions` and `variants_per_case` map to `--blue`, `--reps` and `--variants`.
-2. Use `campaign_id` as the LangGraph `thread_id`.
-3. Turn `on_progress` messages into events. The text before the colon is the graph node, which gives the phase. Send heartbeats from a separate thread, because a live model call can outlast the lease.
-4. On `RUN_CAMPAIGN`, check `graph.get_state(cfg)` first:
-   - Empty: call `invoke({}, cfg)`.
+1. `work_once` treats every job as a scan. Choose by `job["type"]`.
+2. Build the graph the way `_graph` in `workflow/cli.py` does, with `run_id` as the `thread_id`.
+3. Turn `on_progress` messages into events. The text before the colon is the step name. Use the phase names in `RunPhase` in `contracts.py`.
+4. Convert the result using the table in contract section 7. `case_results` in `contracts/make_examples.py` already does part of it.
+5. A repeated job must continue, not start over. Check `graph.get_state(cfg)` first:
+   - Empty: `invoke({}, cfg)`.
    - Waiting at `human_review`: send the finished result again.
-   - Anything else: call `invoke(None, cfg)` to continue from the checkpoint.
-5. On `RESUME_REVIEW`, pass `decision` to `Command(resume=...)` unchanged, then read the state:
-   - Still at `human_review`: send `REVIEW_REFUSED` with the interrupt's `last_error`.
-   - Finished with a decision: send `REVIEW_RECORDED`. Do the same if it had already finished before this job.
-   - Finished without a decision (this happens after five refusals): send `JOB_FAILED`.
-6. On `LEASE_LOST`, stop and discard the result.
-7. Set `HEIMDALL_REVIEWERS` to the same user IDs as the reviewers in PostgreSQL, or every decision will be refused.
-8. Run one worker. Checkpoints are local files, so a second machine cannot continue the first one's campaign.
+   - Anything else: `invoke(None, cfg)`.
 
-**Watch out:** `candidate_id` is a hash of the policy, so two findings can share one. Match a candidate by `finding_id`, and a replay by `candidate_id` plus `matched_case_ids`.
+## Task 2: make the approval real
 
-## Where the contract differs from the PDF
+1. Create the `decisions` table. The one in `db/schema.sql` is a good start.
+2. Replace the 409 in `POST /runs/{id}/decision`: check the digest and disposition, store the decision, create a `RESUME_REVIEW` job and return the snapshot.
+3. `jobs.run_id` is `UNIQUE`, so a run can have only one job today. This needs two.
+4. In the connector, pass `decision` to `Command(resume=...)` unchanged, then read the state:
+   - Finished with a decision: `REVIEW_RECORDED`. The same if it had already finished before this job.
+   - Still at `human_review`: `REVIEW_REFUSED` with the interrupt's `last_error`.
+   - Finished without a decision, after five refusals: `JOB_FAILED`.
+5. Set `HEIMDALL_REVIEWERS` for the connector to the reviewer Node sends. Otherwise every decision is refused, because its default is `reviewer`.
 
-| PDF | Contract | Why |
-| --- | --- | --- |
-| `POST /suggestions/{id}/approve` | One decision per campaign, tied to the evidence digest | The worker reviews all policies together and has one human checkpoint |
-| `POST /findings/{id}/suggest` | None | The worker proposes policies as part of the run |
-| `POST /targets`, `POST /targets/{id}/discover` | `GET /targets` only | REA discovery is not built, and the worker attacks the built-in sandbox only |
-| Rules in YAML with CEL | Typed policies from five templates | This is what the worker validates and replays |
-| `success_rate: 0.7` | Count and denominator | 7 of 10 and 70 of 100 are different evidence |
-| Redis job queue | PostgreSQL job table | One worker does not need a second service |
-| `gateway:/v1/tools/{action}` | None | The gateway runs inside the worker |
+### Done when
 
-## Build order
+1. Choosing the sandbox and pressing **Run verification** ends at "Needs your decision", with counts from the workflow and not the sample file.
+2. Approving shows the receipt. Approving twice leaves one decision.
+3. A bundle that is not eligible offers no **Approve** button.
+4. A decision with an old digest is refused.
+5. Killing the connector during the attacks, or just after the decision, still gives one result.
 
-1. Node serves targets, campaigns and campaign detail from PostgreSQL. Done when the API returns a campaign loaded from `finish_eligible.json`.
-2. Claim, events and finish work with a scripted run. Done when **New campaign** reaches "Needs your decision" with 12 of 15 before and 0 of 15 after.
-3. Decision and resume work. Done when approving twice leaves one decision, and a viewer cannot decide.
-4. Failure cases work. Done when killing the worker mid-run lets a restarted worker finish the same campaign.
+## Task 3: the demo laptop and large projects
 
-## Not tested yet
+1. Run everything on Windows. It has only been run on a Mac. Docker folders are now passed with `--mount` instead of `-v`, so check that first.
+2. Fix the open scanner problems in contract section 9. Docker's 20 s wait and Semgrep's time limit matter most for a live demo.
+3. Try the AI opinion through the connector (`HEIMDALL_TRIAGE=ollama`). It is written but has not been run.
 
-- React, Node and the worker running together.
-- Two workers claiming at the same moment. The database tests use one connection.
-- The schema on a PostgreSQL server. The tests use PGlite, an embedded build.
+Later, before anyone else can reach the API: sign-in, real reviewers, and a PostgreSQL server.
+
+## Watch out for
+
+- **`CREATE TABLE IF NOT EXISTS` does not change existing tables.** After editing the schema during the POC, stop the API and delete `api/.data/pg`. This erases the run history. Use migrations once the data matters.
+- **Do not recalculate `bundle_digest` in Node.** It depends on Python's JSON formatting.
+- **`candidate_id` is a hash of the policy**, so two findings can share one. Match a candidate by `finding_id`.
+- **The workflow keeps its progress in local files in `runs/`.** Run one connector, because a second computer cannot continue its runs.
+- **`src/rules.js` and the connector both list the checks and rules.** Keep them equal.
+- **Never count a timeout, error or skip as a pass.**
+- **A connector killed by force leaves its temporary clone** in `~/.cache/heimdall` on a Mac, or the system's temp folder elsewhere.
 
 ## To decide together
 
-1. Should the demo attack a live model or the scripted assistant? The sample numbers come from the scripted one, which is built to be fooled.
-2. Does the POC need discovery, the PDF's second demo step?
-3. Should reviewers see the replay evidence as well as its counts? The worker currently discards those rows.
-4. Should code scanning appear in this UI? It works from the command line but is not in this contract.
-5. Is tenant separation needed now? The PDF asks for a tenant on every row. This schema has none.
-6. Where will it run, and how will people sign in?
+1. Scripted bot or live model in the demo? *Suggested: scripted.* It is quick and gives the same result every time, but it is built to be fooled, so say so. A live run with Qwen 7B took about 10 minutes on an M4 Mac.
+2. Who is the reviewer without a login? *Suggested:* one fixed name set in Node, shown on the receipt.
+3. Should the sandbox appear in the Repositories table from the start? *Suggested: yes*, so nobody has to type `shopassist`.
+4. The workflow has 7 cases and 3 actions, but no case for `escalate_to_review`. Show coverage as 2 of 3, or add a case? *Suggested: show 2 of 3.*
+
+## Older files
+
+`contracts/openapi.yaml`, `contracts/examples/` and `db/` are the first draft, for the sandbox flow only. Do not build from their paths or names. They are still useful for task 2: `contracts/examples/` holds real workflow output, and tests keep it correct. The PDF's differences from that draft are in this file's Git history.

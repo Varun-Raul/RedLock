@@ -120,22 +120,27 @@ RUNNERS = {"bandit": run_bandit, "semgrep": run_semgrep, "gitleaks": run_gitleak
 def scan(target_spec: str, *, triage_model: StructuredModel | None = None, triage_limit: int = 25,
          run_id: str = "scan", tools: list[str] | None = None,
          second_opinion: Callable[[str], bool] | None = None, ignore_file: Path | None = None,
-         trust_repo_ignore: bool = False, baseline: Path | None = None, today: date | None = None) -> ScanResult:
+         trust_repo_ignore: bool = False, baseline: Path | None = None, today: date | None = None,
+         anonymous: bool = False, on_progress: Callable[[str, str, int, int], None] | None = None) -> ScanResult:
     """`tools` restricts which scanners run (default: all), e.g. ["bandit"] for a baseline.
     `second_opinion` is a local DLP check run on every excerpt before triage (fails closed).
     `ignore_file` / the repo's own .heimdall-ignore.yml suppress accepted findings (listed, never hidden);
-    `baseline` is a previous report.json to mark findings new/unchanged and list fixed ones."""
+    `baseline` is a previous report.json to mark findings new/unchanged and list fixed ones.
+    `anonymous` clones without the user's git sign-in. `on_progress(phase, message, done, total)` is called before
+    each scanner and before triage; an exception from it stops the scan."""
     started = utcnow()
     unknown = set(tools or []) - set(RUNNERS)
     if unknown:
         raise ValueError(f"unknown tools {sorted(unknown)}; choose from {sorted(RUNNERS)}")
-    target: Target = open_target(target_spec)
+    target: Target = open_target(target_spec, anonymous)
     try:
         inv = inventory(target.root)
         tool_runs, hits = [], []
-        for name, runner in RUNNERS.items():
-            if tools is not None and name not in tools:
-                continue
+        chosen = [name for name in RUNNERS if tools is None or name in tools]
+        report = on_progress or (lambda *_: None)
+        for done, name in enumerate(chosen):
+            report("SCAN", f"Running {name}", done, len(chosen))
+            runner = RUNNERS[name]
             try:
                 tool, found = runner(target.root)
             except Exception as exc:  # one broken scanner must not abort the scan or look like a clean result
@@ -159,6 +164,7 @@ def scan(target_spec: str, *, triage_model: StructuredModel | None = None, triag
 
         privacy: dict = {"model_calls": 0, "triage": "off"}
         if triage_model is not None:
+            report("AI_REVIEW", "Reviewing findings", len(chosen), len(chosen))
             gate = PrivacyGate(target.root, known_secrets=secrets, second_opinion=second_opinion)
             audit = AuditLog()
             llm = GuardedLLM(triage_model, gate, audit, run_id=run_id, max_calls=triage_limit)

@@ -1,5 +1,7 @@
 # Heimdall release review
 
+> This describes the early WelHire design prototype in `design/`. The current dashboard is in `frontend/`; see [the setup guide](Heimdall_SETUP.md).
+
 Open [the browser prototype](../design/index.html) locally on desktop. In Figma Desktop, open a blank design and choose Plugins → Development → Import plugin from manifest. Select [manifest.json](../design/manifest.json) and run Heimdall Release Review once. The plugin adds six editable frames. The browser version carries the interactions. Use a blank page because frame placement starts at the origin.
 
 ## Walkthrough for the release owner

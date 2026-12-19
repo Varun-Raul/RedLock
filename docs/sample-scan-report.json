@@ -46,6 +46,25 @@
       "location": "E:/DEV/dev_branch/RedLock/bench/seeded_repo"
     }
   },
+  "Targets": [
+    {
+      "target_id": "tgt-seeded-repo",
+      "name": "seeded_repo",
+      "environment": "LOCAL",
+      "source": {
+        "type": "FOLDER",
+        "location": "E:/DEV/dev_branch/RedLock/bench/seeded_repo"
+      },
+      "selected": true,
+      "runs": 1,
+      "last_run": {
+        "run_id": "run-sample-1",
+        "status": "COMPLETED",
+        "created_at": "2026-12-18T23:02:20.631676Z",
+        "confirmed_findings": 15
+      }
+    }
+  ],
   "StartRun": {
     "target_id": "tgt-seeded-repo",
     "revision": "fae7be3",

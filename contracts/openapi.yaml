@@ -1,3 +1,4 @@
+# Older draft, for reference only. The current contract is docs/CONTRACT.md.
 openapi: 3.1.0
 info:
   title: Heimdall control API
