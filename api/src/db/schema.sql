@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS heimdall.targets (
     selected    boolean NOT NULL DEFAULT false,
     UNIQUE (source_type, location)
 );
+-- Hidden: left out of the repository list, with its runs kept. Choosing it again shows it.
+ALTER TABLE heimdall.targets ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS one_selected_target ON heimdall.targets (selected) WHERE selected;
 
 CREATE TABLE IF NOT EXISTS heimdall.runs (

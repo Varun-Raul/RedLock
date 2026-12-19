@@ -101,6 +101,17 @@ test('every repository is listed with its number of runs', async () => {
   assert.deepEqual(used.last_run, { run_id: second.run_id, status: 'QUEUED', created_at: second.created_at, confirmed_findings: null })
 })
 
+test('a hidden repository leaves the list, keeps its runs and returns when chosen again', async () => {
+  const { body: target } = await choose()
+  await start(target)
+  await choose('other')
+  await db.query('UPDATE heimdall.targets SET hidden = true WHERE target_id = $1', [target.target_id])
+  const listed = async () => (await call('GET', '/api/v1/targets')).body.find(t => t.target_id === target.target_id)
+  assert.equal(await listed(), undefined)
+  await choose()
+  assert.equal((await listed()).runs, 1)
+})
+
 test('folders outside the allowed ones are refused', async () => {
   for (const location of [path.join(root, 'outside'), path.join(root, 'allowed/link'), path.join(root, 'allowed/../outside'),
     path.join(root, 'allowed/missing'), '/', 'relative', '//server/share']) {

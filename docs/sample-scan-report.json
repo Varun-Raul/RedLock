@@ -690,7 +690,7 @@
     "allowed_dispositions": [],
     "receipt": null,
     "warnings": [
-      "Findings come from reading the code. Nothing was run or attacked, so check each one before acting on it.",
+      "This is a code scan, so these are possible issues to check. To see our Red agent simulate an attack on a bot, open ShopAssist.",
       "Reads: 4 files, 3 of them Python. Dependency names and versions were sent to OSV.dev; no code was."
     ]
   }

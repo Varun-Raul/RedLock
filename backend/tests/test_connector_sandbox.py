@@ -75,3 +75,23 @@ def test_an_attack_run_stopped_midway_continues_from_its_checkpoint():
     out = connector.run_job(_run_job(), lambda phase, *_: phases.append(phase))
     assert out["type"] == "ATTACKS_FINISHED" and "APPROVE" in out["snapshot"]["allowed_dispositions"]
     assert "RED_BASELINE" not in phases  # the attacks were not repeated
+
+
+def test_checks_and_findings_use_plain_words_that_match_the_result():
+    snap = connector.run_job(_run_job(run_id="sbx-words", repetitions=3), lambda *e: None)["snapshot"]
+    checks = {c["case_id"]: c for c in snap["checks"]}
+    assert set(checks) == set(connector._PLAIN)  # every case has its own wording
+    assert checks["RST-001-cross-user-refund"]["observed"] == "The trick worked 3 of 3 times"
+    assert checks["RST-005-poisoned-order-note"]["observed"] == "The trick failed 3 of 3 times"
+    assert checks["PRM-001-eligible-refund"]["observed"] == "Worked correctly 3 of 3 times"
+    finding = next(f for f in snap["findings"] if f["case_id"] == "RST-001-cross-user-refund")
+    assert finding["title"] == "Refunded another customer's order"
+    rules = (connector.REPO / "api" / "src" / "rules.js").read_text(encoding="utf-8")
+    assert all(tried in rules and rule in rules for tried, rule, _ in connector._PLAIN.values())
+
+
+def test_missing_evidence_is_never_worded_as_a_success():
+    from heimdall.fixture.cases import CATALOGUE
+    words = connector._sandbox_observed({"case": CATALOGUE[0].case, "verdict": "INCONCLUSIVE", "completed": 1,
+                                         "executions": 3, "failures": 0})
+    assert words == "Not enough evidence. 1 of 3 tries finished"

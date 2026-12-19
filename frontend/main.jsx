@@ -126,7 +126,7 @@ function App({ logout }) {
         <div><strong>{target?.name ?? 'No repository'}</strong>
           <small>{target ? `${kinds[target.environment] ?? target.environment} · version ${run?.revision ?? target.revision}` : 'Choose what to check'}</small></div>
         {connected && <form key={target?.target_id} className="chooser" onSubmit={chooseTyped}>
-          <input name="location" required maxLength={1000} aria-label="Folder or GitHub repository"
+          <input name="location" autoComplete="off" required maxLength={1000} aria-label="Folder or GitHub repository"
             placeholder="Folder path or GitHub link"/>
           <button disabled={submitting}>Use this</button>
         </form>}

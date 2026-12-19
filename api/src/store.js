@@ -97,6 +97,7 @@ export function createStore(db) {
          FROM heimdall.targets t
          LEFT JOIN LATERAL (SELECT * FROM heimdall.runs WHERE target_id = t.target_id
                             ORDER BY created_at DESC LIMIT 1) r ON true
+         WHERE NOT t.hidden
          ORDER BY r.created_at DESC NULLS FIRST, t.name`)
       return rows.map(row => ({
         target_id: row.target_id, name: row.name, environment: row.environment,
@@ -112,7 +113,7 @@ export function createStore(db) {
       const [row] = await query(
         `INSERT INTO heimdall.targets (target_id, name, environment, source_type, location, revision, selected)
          VALUES ($1, $2, $3, $4, $5, $6, true)
-         ON CONFLICT (target_id) DO UPDATE SET selected = true, revision = excluded.revision RETURNING *`,
+         ON CONFLICT (target_id) DO UPDATE SET selected = true, hidden = false, revision = excluded.revision RETURNING *`,
         [id, name, environment, type, location, revision])
       return toTarget(row)
     }),
