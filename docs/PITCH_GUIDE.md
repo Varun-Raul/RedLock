@@ -4,7 +4,7 @@
 
 **What makes us different (USP):** Heimdall checks what an AI agent actually did, not what it said. Then it tests the fix, so attacks stop and honest customers are still served.
 
-Use the [slides](https://claude.ai/artifact/9jBUwLAiEwf4jmMCZ59XDm). Skip slides 3, 6 and 7; they are backups. For questions, see [PITCH_QA.md](PITCH_QA.md).
+Use the [slides](https://claude.ai/artifact/9jBUwLAiEwf4jmMCZ59XDm). A [PDF copy](Heimdall_Presentation.pdf) is in this folder. Skip slides 3, 6 and 7; they are backups. For questions, see [PITCH_QA.md](PITCH_QA.md).
 
 | The shop | Heimdall |
 | --- | --- |
