@@ -1,6 +1,6 @@
 # Backend handoff: connect React, Node and the Python worker
 
-> **On hold. Do not build from this yet.** The product takes a local repo folder, analyses it and shows the results in the dashboard in `frontend/`. This contract and database cover only the sandbox attack workflow, not repo scans or that dashboard. They will be revised first. The dashboard already expects `GET /api/v1/target`, `GET /api/v1/runs`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}` and `POST /api/v1/runs/{id}/decision`, with the shapes in `docs/api-examples.json`. `contracts/openapi.yaml` uses different paths and names.
+> **See [CONTRACT.md](CONTRACT.md) for the final contract.** It covers folder and GitHub scans and matches the dashboard. This page is the older draft: do not build from it. The product takes a local repo folder, analyses it and shows the results in the dashboard in `frontend/`. This contract and database cover only the sandbox attack workflow, not repo scans or that dashboard. They will be revised first. The dashboard already expects `GET /api/v1/target`, `GET /api/v1/runs`, `POST /api/v1/runs`, `GET /api/v1/runs/{id}` and `POST /api/v1/runs/{id}/decision`, with the shapes in `docs/api-examples.json`. `contracts/openapi.yaml` uses different paths and names.
 
 19 December 2026. For whoever builds the Node API and the worker adapter.
 

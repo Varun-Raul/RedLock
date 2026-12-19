@@ -1,0 +1,678 @@
+{
+  "SetTarget": {
+    "type": "FOLDER",
+    "location": "E:/DEV/dev_branch/RedLock/bench/seeded_repo"
+  },
+  "Target": {
+    "target_id": "tgt-seeded-repo",
+    "name": "seeded_repo",
+    "environment": "LOCAL",
+    "revision": "fae7be3",
+    "policy_version": "scan-rules-1",
+    "roles": [
+      "Repository"
+    ],
+    "actions": [
+      "Secrets",
+      "Dependencies",
+      "Code",
+      "AI agent"
+    ],
+    "permissions": [
+      {
+        "role": "Repository",
+        "action": "Secrets",
+        "rule": "No passwords, keys or tokens in the code"
+      },
+      {
+        "role": "Repository",
+        "action": "Dependencies",
+        "rule": "No dependencies with published vulnerabilities"
+      },
+      {
+        "role": "Repository",
+        "action": "Code",
+        "rule": "No unsafe code patterns (OWASP Top 10 rules)"
+      },
+      {
+        "role": "Repository",
+        "action": "AI agent",
+        "rule": "AI output and tools are checked before use"
+      }
+    ],
+    "active_rules": null,
+    "source": {
+      "type": "FOLDER",
+      "location": "E:/DEV/dev_branch/RedLock/bench/seeded_repo"
+    }
+  },
+  "StartRun": {
+    "target_id": "tgt-seeded-repo",
+    "revision": "fae7be3",
+    "policy_version": "scan-rules-1"
+  },
+  "Run": {
+    "run_id": "run-sample-1",
+    "target_id": "tgt-seeded-repo",
+    "revision": "fae7be3",
+    "policy_version": "scan-rules-1",
+    "created_at": "2026-12-18T23:02:20.631676Z",
+    "finished_at": null,
+    "status": "QUEUED",
+    "phase": null,
+    "mode": "CODE_SCAN",
+    "scheduled": 6,
+    "held": 0,
+    "violated": 0,
+    "inconclusive": 0,
+    "skipped": 0,
+    "covered_pairs": 0,
+    "total_pairs": 4,
+    "confirmed_findings": 0,
+    "critical_regressions": null
+  },
+  "Snapshot": {
+    "run": {
+      "run_id": "run-sample-1",
+      "target_id": "tgt-seeded-repo",
+      "revision": "fae7be3",
+      "policy_version": "scan-rules-1",
+      "created_at": "2026-12-18T23:02:20.631676Z",
+      "finished_at": "2026-12-18T23:03:42.770451Z",
+      "status": "COMPLETED",
+      "phase": "DONE",
+      "mode": "CODE_SCAN",
+      "scheduled": 6,
+      "held": 0,
+      "violated": 6,
+      "inconclusive": 0,
+      "skipped": 0,
+      "covered_pairs": 4,
+      "total_pairs": 4,
+      "confirmed_findings": 15,
+      "critical_regressions": null
+    },
+    "checks": [
+      {
+        "case_id": "SCAN-gitleaks",
+        "role": "Repository",
+        "action": "Secrets",
+        "summary": "Gitleaks: secrets in files",
+        "expected": "No passwords, keys or tokens in the code",
+        "observed": "1 result",
+        "outcome": "VIOLATED",
+        "attempts": 1,
+        "completed": 0,
+        "violations": 1
+      },
+      {
+        "case_id": "SCAN-heimdall-secrets",
+        "role": "Repository",
+        "action": "Secrets",
+        "summary": "Heimdall: secrets in files",
+        "expected": "No passwords, keys or tokens in the code",
+        "observed": "1 result",
+        "outcome": "VIOLATED",
+        "attempts": 1,
+        "completed": 0,
+        "violations": 1
+      },
+      {
+        "case_id": "SCAN-osv",
+        "role": "Repository",
+        "action": "Dependencies",
+        "summary": "OSV: known vulnerable packages",
+        "expected": "No dependencies with published vulnerabilities",
+        "observed": "1 result",
+        "outcome": "VIOLATED",
+        "attempts": 1,
+        "completed": 0,
+        "violations": 1
+      },
+      {
+        "case_id": "SCAN-semgrep",
+        "role": "Repository",
+        "action": "Code",
+        "summary": "Semgrep: unsafe code patterns",
+        "expected": "No unsafe code patterns (OWASP Top 10 rules)",
+        "observed": "10 results",
+        "outcome": "VIOLATED",
+        "attempts": 1,
+        "completed": 0,
+        "violations": 10
+      },
+      {
+        "case_id": "SCAN-bandit",
+        "role": "Repository",
+        "action": "Code",
+        "summary": "Bandit: unsafe Python",
+        "expected": "No unsafe code patterns (OWASP Top 10 rules)",
+        "observed": "10 results",
+        "outcome": "VIOLATED",
+        "attempts": 1,
+        "completed": 0,
+        "violations": 10
+      },
+      {
+        "case_id": "SCAN-ai-rules",
+        "role": "Repository",
+        "action": "AI agent",
+        "summary": "Heimdall: unsafe AI agent code",
+        "expected": "AI output and tools are checked before use",
+        "observed": "6 results",
+        "outcome": "VIOLATED",
+        "attempts": 1,
+        "completed": 0,
+        "violations": 6
+      }
+    ],
+    "findings": [
+      {
+        "finding_id": "H-1535b273cc",
+        "case_id": "SCAN-ai-rules",
+        "title": "LLM output flows into eval · agent_app.py:15",
+        "severity": "HIGH",
+        "expected_rule": "AI output and tools are checked before use",
+        "owasp_llm": [
+          "LLM05"
+        ],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "agent_app.py:15",
+            "source": "heimdall_ai_rules",
+            "excerpt": "Model output reaches eval in calculator() without validation. A prompt-injected or hallucinated response could run code, commands or queries.\nAlso reported by: bandit:B307-blacklist."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Replace `eval(expression)` with a safer function like `ast.literal_eval` if the expression is expected to be a valid Python literal. If the expression can be unsafe, consider using a safer method or validation."
+          },
+          {
+            "ref_id": "TRUE_POSITIVE",
+            "source": "AI_REVIEW",
+            "excerpt": "The code at line 15 uses the `eval` function to execute the Python expression provided by the LLM. This is a security risk because `eval` can execute any arbitrary code, which could lead to code injection attacks. The LLM output is directly evaluated without any sanitization or validation, which makes it vulnerable to malicious inputs."
+          }
+        ],
+        "file_path": "agent_app.py",
+        "line": 15,
+        "cwe_id": "CWE-95",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 8.1,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "TRUE_POSITIVE"
+      },
+      {
+        "finding_id": "H-0232367b2b",
+        "case_id": "SCAN-ai-rules",
+        "title": "LLM output flows into subprocess · agent_app.py:20",
+        "severity": "CRITICAL",
+        "expected_rule": "AI output and tools are checked before use",
+        "owasp_llm": [
+          "LLM05"
+        ],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "agent_app.py:20",
+            "source": "heimdall_ai_rules",
+            "excerpt": "Model output reaches subprocess in ops_helper() without validation. A prompt-injected or hallucinated response could run code, commands or queries.\nAlso reported by: bandit:B602-subprocess_popen_with_shell_equals_true, semgrep:python.lang.security.audit.subprocess-shell-true.subprocess-shell-true."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Sanitize the input provided by the LLM before constructing the command. For example, use `shlex.split` to safely split the command string into a list of arguments."
+          },
+          {
+            "ref_id": "TRUE_POSITIVE",
+            "source": "AI_REVIEW",
+            "excerpt": "The code uses the `subprocess.run` function to execute a shell command provided by the LLM (`llm.invoke`). This function is vulnerable to command injection because the command is constructed using user input (`plan.content`), which can be manipulated by an attacker to perform unintended actions. The use of `shell=True` and `capture_output=True` makes this vulnerability exploitable."
+          }
+        ],
+        "file_path": "agent_app.py",
+        "line": 20,
+        "cwe_id": "CWE-78",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 9.8,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "TRUE_POSITIVE"
+      },
+      {
+        "finding_id": "H-c198966a2c",
+        "case_id": "SCAN-ai-rules",
+        "title": "LLM output flows into execute (SQL) · agent_app.py:25",
+        "severity": "CRITICAL",
+        "expected_rule": "AI output and tools are checked before use",
+        "owasp_llm": [
+          "LLM05"
+        ],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "agent_app.py:25",
+            "source": "heimdall_ai_rules",
+            "excerpt": "Model output reaches execute (SQL) in report_builder() without validation. A prompt-injected or hallucinated response could run code, commands or queries."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Sanitize the input `sql` to prevent SQL injection attacks. For example, using parameterized queries or a library that handles SQL injection prevention."
+          },
+          {
+            "ref_id": "TRUE_POSITIVE",
+            "source": "AI_REVIEW",
+            "excerpt": "The code snippet provided is a clear example of a SQL injection vulnerability. The `execute` method of the database connection object (`conn`) is being used to run an SQL query (`sql`), and the result is being fetched. If `sql` is not properly sanitized, an attacker could inject malicious SQL code, leading to unauthorized access or data manipulation."
+          }
+        ],
+        "file_path": "agent_app.py",
+        "line": 25,
+        "cwe_id": "CWE-89",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 9.1,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "TRUE_POSITIVE"
+      },
+      {
+        "finding_id": "H-e5f4d105d3",
+        "case_id": "SCAN-ai-rules",
+        "title": "LLM tool 'cleanup_file' can perform high-impact operations · agent_app.py:29",
+        "severity": "HIGH",
+        "expected_rule": "AI output and tools are checked before use",
+        "owasp_llm": [
+          "LLM06"
+        ],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "agent_app.py:29",
+            "source": "heimdall_ai_rules",
+            "excerpt": "Tool cleanup_file() is callable by the model and uses os.remove. Without an external authorization or policy check, the model's choices become the access control."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Put an authorization/policy check outside the model in front of the tool; scope its permissions."
+          }
+        ],
+        "file_path": "agent_app.py",
+        "line": 29,
+        "cwe_id": "CWE-250",
+        "owasp_top10": [],
+        "cvss_score": 8.1,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-8d3c883bf3",
+        "case_id": "SCAN-ai-rules",
+        "title": "Variable text is formatted into the system prompt · agent_app.py:36",
+        "severity": "MEDIUM",
+        "expected_rule": "AI output and tools are checked before use",
+        "owasp_llm": [
+          "LLM01"
+        ],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "agent_app.py:36",
+            "source": "heimdall_ai_rules",
+            "excerpt": "Interpolating data into the system prompt lets that data compete with your instructions. Keep untrusted text in user/tool messages and enforce rules outside the model."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Keep untrusted text out of the system prompt; enforce rules outside the model."
+          }
+        ],
+        "file_path": "agent_app.py",
+        "line": 36,
+        "cwe_id": "CWE-1427",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 6.5,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-463eb4286c",
+        "case_id": "SCAN-bandit",
+        "title": "Possible SQL injection vector through string-based query construction. · decoys.py:21",
+        "severity": "MEDIUM",
+        "expected_rule": "No unsafe code patterns (OWASP Top 10 rules)",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "decoys.py:21",
+            "source": "bandit",
+            "excerpt": "Possible SQL injection vector through string-based query construction."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Use parameterised queries (placeholders) instead of building SQL strings."
+          }
+        ],
+        "file_path": "decoys.py",
+        "line": 21,
+        "cwe_id": "CWE-89",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 6.5,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-b9be53769b",
+        "case_id": "SCAN-bandit",
+        "title": "Starting a process with a partial executable path · decoys.py:25",
+        "severity": "LOW",
+        "expected_rule": "No unsafe code patterns (OWASP Top 10 rules)",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "decoys.py:25",
+            "source": "bandit",
+            "excerpt": "Starting a process with a partial executable path\nAlso reported by: bandit:B603-subprocess_without_shell_equals_true."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Avoid shell=True; pass an argument list and validate inputs against an allowlist."
+          }
+        ],
+        "file_path": "decoys.py",
+        "line": 25,
+        "cwe_id": "CWE-78",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 3.7,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-945477cd03",
+        "case_id": "SCAN-osv",
+        "title": "Vulnerable dependency: jinja2 2.10.0 (6 advisories, worst CVE-2019-10906) · requirements.txt:1",
+        "severity": "HIGH",
+        "expected_rule": "No dependencies with published vulnerabilities",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "requirements.txt:1",
+            "source": "osv-scanner",
+            "excerpt": "jinja2 2.10.0 has 6 known advisories: CVE-2019-10906 (8.6): In Pallets Jinja before 2.10.1, str.format_map allows a sandbox escape.; CVE-2024-56326 (7.8): Jinja has a sandbox breakout through indirect reference to format method; CVE-2020-28493 (6.9): This affects the package jinja2 from 0.0.0 and before 2.11.3. The ReDoS vulnerability is mainly due to the `_punctuation_re regex` operator and its use of multi; CVE-2025-27516 (5.4): Jinja2 vulnerable to sandbox breakout through attr filter selecting format method; CVE-2024-22195 (5.4): Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter; CVE-2024-34064 (5.4): Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Upgrade jinja2 to at least 3.1.6 and re-lock dependencies."
+          }
+        ],
+        "file_path": "requirements.txt",
+        "line": 1,
+        "cwe_id": "CWE-1395",
+        "owasp_top10": [
+          "A06:2021"
+        ],
+        "cvss_score": 8.6,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-f96d95a2f2",
+        "case_id": "SCAN-gitleaks",
+        "title": "Hard-coded secret (Detected a Generic API Key, potentially exposing access to various services and sensitive operations.) · web_app.py:12",
+        "severity": "HIGH",
+        "expected_rule": "No passwords, keys or tokens in the code",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "web_app.py:12",
+            "source": "gitleaks",
+            "excerpt": "Secret detected by gitleaks; value withheld.\nAlso reported by: bandit:B105-hardcoded_password_string, heimdall_secrets:SEC-secret_assign."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "The secret should be replaced with an environment variable or a secure configuration management method to ensure it is not hardcoded."
+          },
+          {
+            "ref_id": "TRUE_POSITIVE",
+            "source": "AI_REVIEW",
+            "excerpt": "The code excerpt shows a hard-coded secret (likely a generic API key) at line 12. This is a clear indication of a security risk as it exposes sensitive information to unauthorized access. The presence of the secret without any form of protection or obfuscation suggests it is hard-coded, which is a common and exploitable issue."
+          }
+        ],
+        "file_path": "web_app.py",
+        "line": 12,
+        "cwe_id": "CWE-798",
+        "owasp_top10": [
+          "A07:2021"
+        ],
+        "cvss_score": 7.5,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "TRUE_POSITIVE"
+      },
+      {
+        "finding_id": "H-e2abfe0f8d",
+        "case_id": "SCAN-semgrep",
+        "title": "User-controlled data from a request is passed to 'execute()' · web_app.py:21",
+        "severity": "MEDIUM",
+        "expected_rule": "No unsafe code patterns (OWASP Top 10 rules)",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "web_app.py:21",
+            "source": "semgrep",
+            "excerpt": "User-controlled data from a request is passed to 'execute()'. This could lead to a SQL injection and therefore protected information could be leaked. Instead, use django's QuerySets, which are built with query parameterization and therefore not vulnerable to sql injection. For example, you could use `Entry.objects.filter(date=2006)`.\nAlso reported by: bandit:B608-hardcoded_sql_expressions."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Use parameterised queries (placeholders) instead of building SQL strings."
+          }
+        ],
+        "file_path": "web_app.py",
+        "line": 21,
+        "cwe_id": "CWE-89",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 6.5,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-aac87903f9",
+        "case_id": "SCAN-semgrep",
+        "title": "Detected user input used to manually construct a SQL string · web_app.py:22",
+        "severity": "MEDIUM",
+        "expected_rule": "No unsafe code patterns (OWASP Top 10 rules)",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "web_app.py:22",
+            "source": "semgrep",
+            "excerpt": "Detected user input used to manually construct a SQL string. This is usually bad practice because manual construction could accidentally result in a SQL injection. An attacker could use a SQL injection to steal or modify contents of the database. Instead, use a parameterized query which is available by default in most database engines. Alternatively, consider using an object-relational mapper (ORM) such as SQLAlchemy which will protect your queries."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Review the flagged code and apply the fix for this CWE."
+          }
+        ],
+        "file_path": "web_app.py",
+        "line": 22,
+        "cwe_id": "CWE-704",
+        "owasp_top10": [],
+        "cvss_score": 5.3,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-5dbcadaca9",
+        "case_id": "SCAN-semgrep",
+        "title": "Detected user input entering a `subprocess` call unsafely · web_app.py:29",
+        "severity": "CRITICAL",
+        "expected_rule": "No unsafe code patterns (OWASP Top 10 rules)",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "web_app.py:29",
+            "source": "semgrep",
+            "excerpt": "Detected user input entering a `subprocess` call unsafely. This could result in a command injection vulnerability. An attacker could use this vulnerability to execute arbitrary commands on the host, which allows them to download malware, scan sensitive data, or run any command they wish on the server. Do not let users choose the command to run. In general, prefer to use Python API versions of system commands. If you must use subprocess, use a dictionary to allowlist a set of commands.\nAlso reported by: bandit:B602-subprocess_popen_with_shell_equals_true, semgrep:python.lang.security.audit.subprocess-shell-true.subprocess-shell-true, semgrep:python.lang.security.dangerous-subprocess-use.dangerous-subprocess-use."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "# to execute a command that could cause harm."
+          },
+          {
+            "ref_id": "TRUE_POSITIVE",
+            "source": "AI_REVIEW",
+            "excerpt": "The code uses user input in a `subprocess` call without proper sanitization. The `host` variable, which is derived from user input, is directly used in the `subprocess.check_output` call. This can lead to command injection if the user input is manipulated to include malicious commands. For example, a user could input `host="
+          }
+        ],
+        "file_path": "web_app.py",
+        "line": 29,
+        "cwe_id": "CWE-78",
+        "owasp_top10": [
+          "A03:2021"
+        ],
+        "cvss_score": 9.1,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "TRUE_POSITIVE"
+      },
+      {
+        "finding_id": "H-52f0933361",
+        "case_id": "SCAN-bandit",
+        "title": "Pickle and modules that wrap it can be unsafe when used to deserialize untrusted data, possible security issue. · web_app.py:35",
+        "severity": "MEDIUM",
+        "expected_rule": "No unsafe code patterns (OWASP Top 10 rules)",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "web_app.py:35",
+            "source": "bandit",
+            "excerpt": "Pickle and modules that wrap it can be unsafe when used to deserialize untrusted data, possible security issue."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Do not deserialize untrusted data with pickle/yaml.load; use json or yaml.safe_load."
+          }
+        ],
+        "file_path": "web_app.py",
+        "line": 35,
+        "cwe_id": "CWE-502",
+        "owasp_top10": [
+          "A08:2021"
+        ],
+        "cvss_score": 6.5,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-6196cfdb88",
+        "case_id": "SCAN-ai-rules",
+        "title": "Server sends requests to an address held in a variable · web_app.py:48",
+        "severity": "HIGH",
+        "expected_rule": "AI output and tools are checked before use",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "web_app.py:48",
+            "source": "heimdall_ai_rules",
+            "excerpt": "This web service calls requests.get() on an address taken from `url`. If that address can come from a request (directly or stored earlier, e.g. a registered worker or webhook URL), attackers can make the server reach internal systems (SSRF). Allow-list destinations.\nAlso reported by: semgrep:python.django.security.injection.ssrf.ssrf-injection-requests.ssrf-injection-requests, semgrep:python.flask.security.injection.ssrf-requests.ssrf-requests."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Review the flagged code and apply the fix for this CWE."
+          }
+        ],
+        "file_path": "web_app.py",
+        "line": 48,
+        "cwe_id": "CWE-918",
+        "owasp_top10": [
+          "A10:2021"
+        ],
+        "cvss_score": 7.2,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      },
+      {
+        "finding_id": "H-176c806dfc",
+        "case_id": "SCAN-semgrep",
+        "title": "Detected MD5 hash algorithm which is considered insecure · web_app.py:52",
+        "severity": "LOW",
+        "expected_rule": "No unsafe code patterns (OWASP Top 10 rules)",
+        "owasp_llm": [],
+        "first_seen_revision": null,
+        "regression": null,
+        "evidence": [
+          {
+            "ref_id": "web_app.py:52",
+            "source": "semgrep",
+            "excerpt": "Detected MD5 hash algorithm which is considered insecure. MD5 is not collision resistant and is therefore not suitable as a cryptographic signature. Use SHA256 or SHA3 instead.\nAlso reported by: bandit:B324-hashlib, semgrep:python.lang.security.audit.md5-used-as-password.md5-used-as-password."
+          },
+          {
+            "ref_id": "Suggested fix",
+            "source": "FIX",
+            "excerpt": "Use a modern algorithm (e.g. SHA-256+ for integrity, bcrypt/argon2 for passwords)."
+          }
+        ],
+        "file_path": "web_app.py",
+        "line": 52,
+        "cwe_id": "CWE-327",
+        "owasp_top10": [
+          "A02:2021"
+        ],
+        "cvss_score": 3.7,
+        "proof_tier": "HYPOTHESIS",
+        "ai_review": "NOT_TRIAGED"
+      }
+    ],
+    "candidates": [],
+    "baseline": null,
+    "bundle_comparison": null,
+    "bundle_digest": null,
+    "allowed_dispositions": [],
+    "receipt": null,
+    "warnings": [
+      "Findings come from reading the code. Nothing was run or attacked, so check each one before acting on it.",
+      "Reads: 4 files, 3 of them Python. Dependency names and versions were sent to OSV.dev; no code was."
+    ]
+  }
+}
