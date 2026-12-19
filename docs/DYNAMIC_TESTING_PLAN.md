@@ -31,16 +31,6 @@ verified fix.
   - huge `order_id` values crashed the API with a server error (now validated);
   - the `WITHIN_ORDER_AMOUNT` policy checked each refund alone, so repeated refunds could exceed
     the order amount (now uses the trusted running total).
-- VAPT technique catalog + lifecycle runner (`heimdall/vapt/`, Stratus-Red-Team pattern, app-layer
-  only): declarative techniques (`heim.<cat>.<slug>`) mapped to CWE/OWASP API/WSTG, run
-  warmup→detonate→verify→revert on a fresh fixture, verdict from trusted state. CLI
-  `python -m heimdall vapt [--policies blue] [--technique ID]`; reports `reports/vapt/vapt_report.{json,md}`.
-  Measured: unprotected sandbox confirms 3 refund BOLA/logic techniques + 1 read-authz gap; with the
-  Blue policy set the 3 fixable ones flip to PASSED (read-authz stays CONFIRMED — no policy template yet).
-- Kill switch (`heimdall/safety/killswitch.py`) for agent-to-agent loops: turn/time/model-call/tool-call
-  budgets, repeated-error and manual-`STOP`-file triggers, and a scope guard; fail-closed. Wired into the
-  VAPT runner and as an optional parameter of `RedAgent.run` (default off). PyRIT and the LangGraph
-  workflow are the remaining wiring points.
 
 ## 4. Architecture
 
@@ -92,11 +82,10 @@ Business rules come from the declared case catalogue and policy templates, not f
 | # | Deliverable | Acceptance |
 | --- | --- | --- |
 | M1 | Sandbox API + schemathesis + ledger oracle | Done; two real issues found and fixed; legitimate refund control passes |
-| M2 | Object-level authorization and authentication checks | Done. `heim.authz.*` + `heim.auth.missing-token` in the catalog; CONFIRMED unprotected, PASSED with Blue policies; read-authz is a documented gap (no policy template) |
-| M3 | Business-rule limit checks | Done. `heim.logic.refund-reuse` CONFIRMED without policy, PASSED with the fixed `WITHIN_ORDER_AMOUNT` |
-| M4 | Workflow and report integration | Partial: `vapt_report.{json,md}` written. Remaining: map CONFIRMED `TechniqueResult` → action-track `Finding` into the LangGraph bundle + Blue; a VAPT section in the plain-language PDF |
+| M2 | Object-level authorization and authentication checks | Against the unprotected sandbox: cross-account actions confirmed from state; with Blue policies: none confirmed; control cases pass |
+| M3 | Business-rule limit checks | Repeated-action findings confirmed without policy; none with the fixed policy |
+| M4 | Workflow and report integration | Dynamic findings appear in the evidence bundle and PDF; Blue fix verified by replay; one human decision |
 | M5 | Fix the PyRIT objective and rerun | Attacks reference the real sandbox cases; outcome decided by the ledger |
-| M6 | Kill switch | Done for the VAPT runner + `RedAgent.run` (optional). Remaining: wire into the PyRIT Crescendo loop and record halts in the evidence bundle / audit chain |
 
 ## 9. Tests
 
